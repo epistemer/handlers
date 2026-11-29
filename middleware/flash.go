@@ -602,10 +602,6 @@ func (w *flashWriter) decide(status int, ct string) {
 		isHTMLContentType(ct) &&
 		(status < http.StatusMultipleChoices || (status >= http.StatusBadRequest && status <= 599))
 
-	if !delivered && len(added) == 0 {
-		return
-	}
-
 	// A message added now that can't fit on its own is dropped first, so it
 	// doesn't push out older ones that do.
 	kept := added[:0:0]
@@ -615,6 +611,12 @@ func (w *flashWriter) decide(status int, ct string) {
 			continue
 		}
 		kept = append(kept, m)
+	}
+
+	// A response that delivers nothing and keeps no add changes nothing, so
+	// it leaves the cookie alone (N6).
+	if !delivered && len(kept) == 0 {
+		return
 	}
 
 	var remaining []flashMsg

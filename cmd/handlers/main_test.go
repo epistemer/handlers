@@ -236,6 +236,14 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 		t.Errorf("vet -strict with a taking package = (%d, %q), want (0, \"\")", code, out)
 	}
 
+	// A route that takes orders.read from another package doesn't count for
+	// adminroutes' declaration.
+	write("api/zz_apiroutes.routes.json", `{"domain":"routes/v1","producer":"handlers","source":"api.yaml","package":{"name":"apiroutes","dir":"api"},"surface":"json","prefix":"/api","routes":[{"key":"api.orders","method":"GET","pattern":"/orders","name":"Orders","var":"L10nOrders","text":"Orders","auth":"permission","permission":"orders.read","view":false,"search":false,"params":[],"operation":"orders"}],"permissions":[{"key":"orders.read","from":"otherroutes","level":"verified"}]}`)
+	_, out, _ = runBin(t, bin, mod, "", "vet", "./admin")
+	if want := `h:perm "orders.read" is used by this route only`; !strings.Contains(out, want) {
+		t.Errorf("vet with a route taking it from otherroutes = %q, want %q", out, want)
+	}
+
 	write("admin/h.go", `package admin
 
 import "net/http"

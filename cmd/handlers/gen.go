@@ -262,7 +262,7 @@ func runGen(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel)
+	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel, cfg.pkgName)
 	pkg, diags, err := analyzePackageDir(pkgDir, cfg.absOutDir, cfg.pkgName, extCounts)
 	if err != nil {
 		fmt.Fprintf(stderr, "handlers gen: %v\n", err)

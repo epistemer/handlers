@@ -434,6 +434,7 @@ func TestRecoveryRestoresHeadersForTheFallback(t *testing.T) {
 	m := handlers.NewMount(mux, routes, nil, handlers.WithErrors(func(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("X-Error-Page", "half-rendered")
 		w.Header().Del("Content-Security-Policy")
+		w.Header()["Vary"][0] = "Changed" // in place, in the restored slice
 		panic("error page failed")
 	}))
 	m.Handle(0, func(w http.ResponseWriter, r *http.Request) error {
@@ -444,12 +445,17 @@ func TestRecoveryRestoresHeadersForTheFallback(t *testing.T) {
 	m.Done()
 	outer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'")
+		w.Header().Add("Vary", "Accept-Encoding")
+		w.Header().Add("Vary", "Cookie")
 		mux.ServeHTTP(w, r)
 	})
 	rec := httptest.NewRecorder()
 	outer.ServeHTTP(rec, httptest.NewRequest("GET", "/app/export", nil))
 	if rec.Code != 500 {
 		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if v := rec.Header().Values("Vary"); strings.Join(v, ",") != "Accept-Encoding,Cookie" {
+		t.Errorf("Vary = %q on the fallback, want the outer middleware's", v)
 	}
 	for _, h := range []string{"Content-Disposition", "X-Error-Page"} {
 		if v := rec.Header().Get(h); v != "" {

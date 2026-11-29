@@ -248,7 +248,7 @@ func vetContext(dir string) (string, map[string]int) {
 		return "", nil
 	}
 	pkgName, outRel := committedRoutesFor(modRoot, sourceRel)
-	return pkgName, countCommittedTakingRoutes(modRoot, sourceRel, outRel)
+	return pkgName, countCommittedTakingRoutes(modRoot, sourceRel, outRel, pkgName)
 }
 
 func analyzePackageDir(dir, out, routesPkg string, extCounts map[string]int) (*directive.Package, []directive.Diagnostic, error) {

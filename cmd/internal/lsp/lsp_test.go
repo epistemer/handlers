@@ -484,7 +484,9 @@ func (g *typePassGate) waitStarted(t *testing.T) {
 	select {
 	case <-g.started:
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for a type pass to start")
+		// The pipes are synchronous: a server blocked writing a message the
+		// test didn't expect, such as a stale publish, starts no pass.
+		t.Fatal("timed out waiting for a type pass to start (is the server blocked on an unexpected message?)")
 	}
 }
 
@@ -562,35 +564,31 @@ func TestTypePassOnSaveAndStaleDrop(t *testing.T) {
 	gate.end(t, typeDiag("stale pass"))
 
 	// One worker runs the passes in order and typeResCh keeps that order, so
-	// had the stale result been published, it would arrive before the next
-	// pass's. readPast reads publishes until done, failing on a stale one.
-	readPast := func(done func(msgs []string) bool) {
-		t.Helper()
-		for {
-			pub := c.readDiagnosticsFor(uri)
-			msgs := make([]string, 0, len(pub.Diagnostics))
-			for _, d := range pub.Diagnostics {
-				msgs = append(msgs, d.Message)
-			}
-			if slices.Contains(msgs, "stale pass") {
-				t.Fatalf("the stale pass's result was published: %q", msgs)
-			}
-			if done(msgs) {
-				return
-			}
+	// anything the stale result published would arrive before the next
+	// pass's result. The stale result must publish nothing: the next two
+	// publishes are the change's, then the third pass's, and no others.
+	messages := func(pub PublishDiagnosticsParams) []string {
+		msgs := make([]string, 0, len(pub.Diagnostics))
+		for _, d := range pub.Diagnostics {
+			msgs = append(msgs, d.Message)
 		}
+		return msgs
 	}
 	c.notify("textDocument/didChange", DidChangeTextDocumentParams{
 		TextDocument:   VersionedTextDocumentIdentifier{URI: uri, Version: 3},
 		ContentChanges: []TextDocumentContentChangeEvent{{Text: strings.Replace(typePassSrc, "rest int64", "rest string", 1)}},
 	})
-	readPast(func(msgs []string) bool { return len(msgs) == 0 })
+	if msgs := messages(c.readDiagnosticsFor(uri)); len(msgs) != 0 {
+		t.Fatalf("next publish = %q, want the change's, empty", msgs)
+	}
 	c.notify("textDocument/didSave", DidSaveTextDocumentParams{
 		TextDocument: TextDocumentIdentifier{URI: uri},
 	})
 	gate.waitStarted(t)
 	gate.end(t, typeDiag("third pass"))
-	readPast(func(msgs []string) bool { return slices.Contains(msgs, "third pass") })
+	if msgs := messages(c.readDiagnosticsFor(uri)); !slices.Equal(msgs, []string{"third pass"}) {
+		t.Fatalf("next publish = %q, want the third pass's", msgs)
+	}
 }
 
 func TestExitStopsTheTypePass(t *testing.T) {

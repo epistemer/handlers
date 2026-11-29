@@ -116,14 +116,37 @@ func TestFlashOversizedAddKeepsOlder(t *testing.T) {
 	c := seed(t, fl, "__Host-flash", func(r *http.Request) {
 		fl.Add(r.Context(), middleware.LevelInfo, i18n.Static("small"))
 	})
-	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fl.Add(r.Context(), middleware.LevelError, i18n.Static(strings.Repeat("x", 4000)))
+	big := i18n.Static(strings.Repeat("x", 4000))
+
+	// The only add is too large on its own, so it is dropped, and the
+	// response, which then adds nothing, leaves the cookie alone (N6).
+	rec := serve(fl, c, func(w http.ResponseWriter, r *http.Request) {
+		fl.Add(r.Context(), middleware.LevelError, big)
 		w.WriteHeader(http.StatusSeeOther)
 	})
-	rec := serve(fl, c, h)
-	got := flashCookieFromResponse(rec.Result(), "__Host-flash")
-	if got == nil || got.Value != c.Value {
-		t.Errorf("cookie = %+v, want the older message only (%s)", got, c.Value)
+	if v := rec.Header().Values("Set-Cookie"); len(v) != 0 {
+		t.Errorf("Set-Cookie = %q, want none", v)
+	}
+
+	// With another add that fits, the cookie keeps the older message and
+	// gains that one.
+	rec = serve(fl, c, func(w http.ResponseWriter, r *http.Request) {
+		fl.Add(r.Context(), middleware.LevelError, big)
+		fl.Add(r.Context(), middleware.LevelInfo, i18n.Static("fits"))
+		w.WriteHeader(http.StatusSeeOther)
+	})
+	next := flashCookieFromResponse(rec.Result(), "__Host-flash")
+	if next == nil {
+		t.Fatal("no cookie after an add that fits")
+	}
+	var texts []string
+	serve(fl, next, func(w http.ResponseWriter, r *http.Request) {
+		for _, m := range readMessages(r.Context(), fl) {
+			texts = append(texts, m.text)
+		}
+	})
+	if strings.Join(texts, "|") != "small|fits" {
+		t.Errorf("messages = %q, want [small fits]", texts)
 	}
 }
 
