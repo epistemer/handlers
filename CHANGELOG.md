@@ -24,11 +24,12 @@ v0.4.0's fix commits and #26 were waiting for. The root module and `cmd`;
 - Recovery: when the error writer edits a header value in place and then
   panics, `WriteText` answers with the headers from before the route, not
   the edited ones.
-- `handlers vet`, `gen` and `openapi`: the warning `h:perm "<k>" is used by
-  this route only` counts only committed routes that take `<k>` from this
-  routes package. Before a package's first `gen`, `vet` takes its routes
-  package to be `<package>routes` (A8) for its own-package check too, so it
-  gives `gen`'s message.
+- `handlers vet`, `gen` and `openapi`: the warnings `h:perm "<k>" is used by
+  this route only` and `x-permission "<k>" is used by this operation only`
+  count only committed routes that take `<k>` from this routes package.
+  Before a package's first `gen`, `vet` takes its routes package to be
+  `<package>routes` (A8) for its own-package check too, so it gives `gen`'s
+  message; its count then takes routes from any package.
 - `handlers lsp`: exit stops a type pass in flight and its `go list`, so the
   server no longer waits for it to finish.
 - The language server's stale-result test no longer depends on how fast

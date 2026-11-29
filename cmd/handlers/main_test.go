@@ -265,7 +265,9 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 }
 
 // Before a package's first gen, vet takes its routes package to be
-// <package>routes (A8), for the own-package check and the count alike.
+// <package>routes (A8) for the own-package check. The single-use count can't
+// know the name gen's -out will give, so it counts routes that take the key
+// from any package rather than warn where gen wouldn't.
 func TestVetGuessesTheRoutesPackage(t *testing.T) {
 	bin := buildHandlers(t)
 	mod := t.TempDir()
@@ -302,8 +304,8 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 		t.Errorf("vet before gen = (%d, %q), want exit 1 and %q", code, out, want)
 	}
 
-	// A committed route takes orders.read from adminroutes, which admin will
-	// be: it counts, so the declaration isn't used by one route only.
+	// A committed route takes orders.read: it counts, so the declaration
+	// isn't used by one route only.
 	write("admin/h.go", handler("orders.read"))
 	write("api/zz_apiroutes.routes.json", `{"domain":"routes/v1","producer":"handlers","source":"api.yaml","package":{"name":"apiroutes","dir":"api"},"surface":"json","prefix":"/api","routes":[{"key":"api.orders","method":"GET","pattern":"/orders","name":"Orders","var":"L10nOrders","text":"Orders","auth":"permission","permission":"orders.read","view":false,"search":false,"params":[],"operation":"orders"}],"permissions":[{"key":"orders.read","from":"adminroutes","level":"verified"}]}`)
 	if code, out, _ := runBin(t, bin, mod, "", "vet", "-strict", "./admin"); code != 0 || out != "" {

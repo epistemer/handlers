@@ -16,6 +16,10 @@ Reviewers:
   interface §8, §12.1 and A8, and neozp D9. It used about 54k tokens, and
   about 69k more for a second pass that checked the fixes and Claude's
   answers. Of its six findings and four audit points, five changed the code.
+- **Gemini 3.8 Flash (High)** reviewed `84dbd4f`, Claude's fix for Argon's
+  second-pass finding, with A8's and ADR 0007 §6's clauses. It used about
+  307k tokens for a 7 KB diff, far more than such a review should. Three of
+  its five findings changed the code.
 - A first run, Gemini 4 Argon (High) on all of #26, spent about 51k tokens
   and stopped with no output when the Gemini quota ran out. Every Gemini
   model shares that quota, and each answered "quota exhausted" until it
@@ -46,7 +50,7 @@ Security holds:
 | C1 | minor | The language server runs the directive pass without vet's context: no routes package name and no committed taking routes (`server.go`, `directive.Syntax(files)`). So the editor never says `h:perm: <P> is this routes package`, and it warns `h:perm "<k>" is used by this route only` on a permission that other routes packages take, which `vet` and `gen` don't. `4c9e8ac` gave `vet` and the hook this context but left out the language server | **Follow-up** (board). The context needs walks of the module's committed files, and a rule for when it goes stale in an open editor. `vet`, the hook and `gen` are the checks that count, and they agree |
 | C2 | minor | `countCommittedTakingRoutes` counts every committed route that takes `<k>`, from any package, not only from the package being checked | **Fixed** with Gemini's G4: it counts only routes that take `<k>` from this routes package |
 | C3 | minor | `ParsePerm` splits on any Unicode space (`strings.Fields`); A9's `param` parser splits on space and tab only ([0010](0010-a9-build.md) #8) | **Kept.** The two differ only on a non-ASCII space, such as U+00A0, between the key and `from`. And `x-permission` comes from YAML, where `TrimSpace` drops the newline that ends a block scalar |
-| C4 | minor | With no committed routes file, `vetContext` gives no routes package name, so the directive pass skips its own-package check; `crossVet` then guesses `<package>routes` and reports `<P> doesn't declare it` where `gen` would say `<P> is this routes package` | **Fixed** with Gemini's second pass: before the first `gen`, `vetContext` takes the name to be `<package>routes`, as A8 says and `crossVet` does, for the own-package check and the count (`TestVetGuessesTheRoutesPackage`) |
+| C4 | minor | With no committed routes file, `vetContext` gives no routes package name, so the directive pass skips its own-package check; `crossVet` then guesses `<package>routes` and reports `<P> doesn't declare it` where `gen` would say `<P> is this routes package` | **Fixed** with Gemini's second pass and Flash's H1–H3: before the first `gen`, the own-package check takes the name to be `<package>routes`, as A8 says and `crossVet` does, from the files the directive pass reads (`TestVetGuessesTheRoutesPackage`) |
 | C5 | minor | `x-permission: 123` or `true` reads as the key `"123"` or `"true"` (`fmt.Sprint` of a non-string), as `x-route-key` does | **Kept.** Older than #26, and the key grammar allows both |
 
 ## Claude on the A7.2 fixes (`afba5ce`)
@@ -97,7 +101,7 @@ It failed on #25 and on #29 at its first save (`lsp_test.go:473`) with
 | G1 | critical | The first restore put the saved slices themselves back into the header. An error writer that changed one in place (`h["Vary"][0] = …`, or a reslice and an append) and then panicked changed what the second restore put back for `WriteText` | **Fixed**, graded minor (it needs an error writer that edits header values in place and then panics): each restore puts back a fresh `Clone`. The fallback test now edits `Vary` in place |
 | G2 | major | Cancelling the context on exit drops a type pass's diagnostics when stdin closes right after a save | **Wrong:** only `Serve`'s loop publishes, and it has returned on EOF or exit, so such a result was dropped before this change too. Cancelling only stops the wait for `go list`, and an LSP session ends at EOF. Gemini agreed in its second pass |
 | G3 | major | `"if": {"required": ["from"]}` holds for an item that isn't an object, so its `then` adds a misleading `not` failure; `schema_test.go`'s validator runs `if` before `type` | **Kept.** Such an item fails `"type": "object"` either way, and the `not` adds only a second message. The test validator checks `required` for typed objects in its object case. Gemini agreed |
-| G4 | major | The single-use count takes a route that takes the key from any package (C2). With the key declared in two packages, a route that takes it from one silences the warning in the other | **Fixed:** only routes that take it from this routes package count (`TestVetKnowsTheRoutesPackage`). Its second pass found the case with no committed routes file (C4), fixed too |
+| G4 | major | The single-use count takes a route that takes the key from any package (C2). With the key declared in two packages, a route that takes it from one silences the warning in the other | **Fixed:** once a committed routes file names the package, only routes that take the key from it count (`TestVetKnowsTheRoutesPackage`). Its second pass found the case with no committed routes file (C4); Flash's review below refined that fix |
 | G5 | minor | (a) A status held until the first write makes `net/http` send no `Content-Type`, since it sniffs only when `WriteHeader` wasn't called; (b) a short first write is sniffed alone (D3) | **(a) Wrong:** on a real server (`httptest.NewServer`), `WriteHeader(404)` then an HTML write sends `text/html; charset=utf-8`. `net/http` sniffs at the first body write either way. **(b) Kept**, as D3. Gemini agreed with both |
 | G6 | minor | The stale-result test would miss a stale result that publishes `[]`: its reads skip until they see what they want | **Fixed:** it now expects exactly the change's publish and then the third pass's. A server that applies a stale result, or only re-publishes on one, fails it |
 
@@ -109,6 +113,20 @@ delivers; and an add on a GET that doesn't deliver. It also found one more
 write that broke N6, now **fixed**: a response whose only add was dropped
 as too large still rewrote the cookie. The add is now dropped before
 `decide` checks whether to write (`TestFlashOversizedAddKeepsOlder`).
+
+## Gemini 3.8 Flash (High) on `84dbd4f`
+
+`84dbd4f` took the routes package's name to be `<package>routes` before a
+package's first `gen`, from `go/build`'s `ImportDir`, and counted only
+routes that take the key from that name.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| H1 | major | `ImportDir` reads other files than the directive pass: a test file with another package name fails it, and files that the default build context excludes can leave nothing. Then there is no guess, and the guess can differ from `crossVet`'s | **Fixed:** the guess moved into `analyzePackageDir`. It takes the package name from the files the directive pass reads (non-test, matching the build context), as `directive.Syntax` and `crossVet` name the package |
+| H2 | major | With no name, `countCommittedTakingRoutes` counted nothing, so a committed route that takes the key didn't stop a false single-use warning | **Fixed:** with no name it counts routes that take the key from any package, as before `84dbd4f` |
+| H3 | major | The guess differs from `gen` when `-out` names the package otherwise: a false own-package error when another package really is `<package>routes`, a missed one when the route takes from the `-out` name, and a false warning when a committed route takes from it | **Fixed** for the warning: before the first `gen`, the count takes routes from any package. **Kept** for the two errors. They arise only before the first `gen`; A8 states the guess and `crossVet` already makes it; and `gen`, which knows `-out`, is the check that counts |
+| H4 | major | `TestVetGuessesTheRoutesPackage`'s count case passes with any-package counting too | **Answered:** before the first `gen`, any-package counting is now the intent (H2, H3). `TestVetKnowsTheRoutesPackage` checks the exact filter once a committed file names the package |
+| H5 | minor | A directory with only test files got a guessed name in `vetContext` and another in `crossVet` | **Fixed** by H1: no files, no guess |
 
 ## GPT-OSS 120B (Medium), a stand-in while Gemini was out
 

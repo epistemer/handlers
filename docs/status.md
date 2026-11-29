@@ -14,7 +14,9 @@ and of #26", is done ([review 0011](reviews/0011-a7-build.md), #33).
   author had read in full. Gemini 4 Argon (Medium) reviewed Claude's
   `afba5ce` and `4c9e8ac` and this release's commits, about 54k tokens,
   then checked the fixes and Claude's answers, about 69k more. Five of its
-  points changed the code.
+  points changed the code. Gemini 3.8 Flash (High) reviewed the last fix,
+  `84dbd4f`, using about 307k tokens for a 7 KB diff, and three of its five
+  findings refined it.
 - **Quota.** A first Argon (High) run, on all of #26, spent about 51k tokens
   and stopped with no output when Gemini's quota ran out. Every Gemini
   model shares that quota, and all were out for about 54 minutes. In that
@@ -33,8 +35,10 @@ and of #26", is done ([review 0011](reviews/0011-a7-build.md), #33).
   add, either.
 - **Fixed elsewhere.** Recovery restores a fresh copy of the headers each
   time. The single-use warning counts only routes that take the permission
-  from this routes package. Before a package's first `gen`, `vet` names its
-  routes package `<package>routes` everywhere, as A8 says.
+  from this routes package, once a committed routes file names it. Before
+  a package's first `gen`, `vet` names its routes package `<package>routes`
+  for the own-package check, as A8 says, and counts routes that take the
+  key from any package, since `gen`'s `-out` may name it otherwise.
 - **Fixed: the Windows flake.** `TestTypePassOnSaveAndStaleDrop` waited 5 s
   for the real type pass. On a cold build cache, loading `net/http` took
   24.4 s, against 0.34 s warm: with an empty `GOCACHE` the test fails on
@@ -50,8 +54,9 @@ and of #26", is done ([review 0011](reviews/0011-a7-build.md), #33).
 - A10 withdraws the part of A8 that rewrote unreadable cookies. It revises
   Hydrogen's #25 finding "clear a malformed cookie": a cookie that is all
   unreadable now stays until an add replaces it or it expires.
-- Review 0011's C3 and C5, and Gemini's G3, are kept, each with its reason
-  in the review.
+- Review 0011's C3 and C5, Argon's G3, and Flash's two false errors in H3
+  (before a package's first `gen` only) are kept, each with its reason in
+  the review.
 - C1, the language server's missing context, is a board follow-up: the
   editor can warn `h:perm "<k>" is used by this route only` where `vet`
   doesn't.
