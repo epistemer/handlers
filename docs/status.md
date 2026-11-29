@@ -3,6 +3,65 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-11-29 — v0.5.1: v0.4.0's open review (0011), and the Windows flake
+
+The board item open since v0.4.0, "Gemini review of v0.4.0's fix commits
+and of #26", is done ([review 0011](reviews/0011-a7-build.md), #33).
+
+- **Who reviewed what.** Claude reviewed #26 in full on main. That is the
+  cross-family review, since Gemini 3.8 Flash wrote #26 and had reviewed it
+  itself. It includes `openapi.go`'s `x-permission` path, which only its
+  author had read in full. Gemini 4 Argon (Medium) reviewed Claude's
+  `afba5ce` and `4c9e8ac` and this release's commits, about 54k tokens,
+  then checked the fixes and Claude's answers, about 69k more. Five of its
+  points changed the code.
+- **Quota.** A first Argon (High) run, on all of #26, spent about 51k tokens
+  and stopped with no output when Gemini's quota ran out. Every Gemini
+  model shares that quota, and all were out for about 54 minutes. In that
+  time GPT-OSS 120B (Medium) reviewed the same diffs as a stand-in, about
+  32k tokens, and all 11 of its findings were wrong.
+- **Security of #26 holds.** Every taken permission that can't be resolved
+  stops the `permissions` generator and `vet`, with the same messages. That
+  includes an `unverified` mismatch in either direction, the one that would
+  loosen a route among them. `authguard` still refuses an undeclared
+  permission at startup.
+- **Fixed in the flash.** It no longer rewrites a cookie it couldn't fully
+  read on a response that delivers nothing and adds nothing (A10). That
+  rewrite was Claude's own A8 fix of 2026-11-24, and it broke N6: a slow
+  fragment could write back a stale copy. It was also a `Set-Cookie` on a
+  plain GET (neozp D9). An add dropped as too large no longer counts as an
+  add, either.
+- **Fixed elsewhere.** Recovery restores a fresh copy of the headers each
+  time. The single-use warning counts only routes that take the permission
+  from this routes package. Before a package's first `gen`, `vet` names its
+  routes package `<package>routes` everywhere, as A8 says.
+- **Fixed: the Windows flake.** `TestTypePassOnSaveAndStaleDrop` waited 5 s
+  for the real type pass. On a cold build cache, loading `net/http` took
+  24.4 s, against 0.34 s warm: with an empty `GOCACHE` the test fails on
+  Linux too. Its stale check also passed without ever seeing a stale
+  result. Now a gate stands in for the type pass and decides when each
+  pass ends, and the test expects exactly the publishes a correct server
+  makes. Exit cancels a pass in flight and its `go list`. One real pass
+  stays, in `TestTypePassRunsTypes`, which waits up to three minutes. Under
+  the cold cache the gated tests take 0.01 s, and 50 runs under `-race`
+  take 1.6 s.
+
+**Decided for you:**
+- A10 withdraws the part of A8 that rewrote unreadable cookies. It revises
+  Hydrogen's #25 finding "clear a malformed cookie": a cookie that is all
+  unreadable now stays until an add replaces it or it expires.
+- Review 0011's C3 and C5, and Gemini's G3, are kept, each with its reason
+  in the review.
+- C1, the language server's missing context, is a board follow-up: the
+  editor can warn `h:perm "<k>" is used by this route only` where `vet`
+  doesn't.
+
+**Waiting on epistemer:** the D9 flash item, unchanged. Its note now says
+that delivery is the only cookie write the flash itself makes on a GET.
+
+**Next.** Tag `v0.5.1` and `cmd/v0.5.1`; `authguard` and `openapi` have no
+changes and stay at v0.5.0. Then ui A10 (epistemer/ui#56) and Confab (F13).
+
 ## 2026-11-28 — v0.5.0 released
 
 - **Tags:** `v0.5.0` on #29's merge, then `authguard`, `openapi` and `cmd`

@@ -19,6 +19,16 @@ v0.4.0's fix commits and #26 were waiting for. The root module and `cmd`;
   messages a later request had added, and on a GET it changed state. What
   can't be read is still dropped whenever a delivery or an add writes the
   cookie.
+- `middleware.Flash`: an add dropped as too large on its own no longer makes
+  a response that delivers nothing rewrite the cookie.
+- Recovery: when the error writer edits a header value in place and then
+  panics, `WriteText` answers with the headers from before the route, not
+  the edited ones.
+- `handlers vet`, `gen` and `openapi`: the warning `h:perm "<k>" is used by
+  this route only` counts only committed routes that take `<k>` from this
+  routes package. Before a package's first `gen`, `vet` takes its routes
+  package to be `<package>routes` (A8) for its own-package check too, so it
+  gives `gen`'s message.
 - `handlers lsp`: exit stops a type pass in flight and its `go list`, so the
   server no longer waits for it to finish.
 - The language server's stale-result test no longer depends on how fast

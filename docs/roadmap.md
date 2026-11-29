@@ -158,8 +158,8 @@ M3 and M4 are independent and can run side by side.
 
 | ✓ | ID | Item | Size | Done when |
 |---|----|------|------|-----------|
-| ☐ | R1.1 | A Gemini review of Claude's fix commits on #25 and #26, and a review of #26 by the other model family ([0011](reviews/0011-a7-build.md)) | S | Every finding fixed or answered |
-| ☐ | R1.2 | `TestTypePassOnSaveAndStaleDrop`, which failed twice on Windows | S | Doesn't depend on how fast `go list` is |
+| ☑ | R1.1 | A Gemini review of Claude's fix commits on #25 and #26, and a review of #26 by the other model family ([0011](reviews/0011-a7-build.md)) | S | Every finding fixed or answered |
+| ☑ | R1.2 | `TestTypePassOnSaveAndStaleDrop`, which failed twice on Windows | S | Doesn't depend on how fast `go list` is |
 | ☐ | R1.3 | Release v0.5.1 and `cmd/v0.5.1` | S | Tags checked through the proxy |
 
 ## After v0.1.0 (backlog)
