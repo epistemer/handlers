@@ -620,8 +620,8 @@ func TestExitStopsTheTypePass(t *testing.T) {
 }
 
 // TestTypePassRunsTypes runs the real type pass, which loads net/http with
-// go/packages: on a cold build cache that can take far longer than any other
-// message, so this test alone waits up to two minutes.
+// go/packages: on a cold build cache that took 24 s on Linux, against 0.3 s
+// warm, so this test alone waits up to three minutes.
 func TestTypePassRunsTypes(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/lsptest\n\ngo 1.26.0\n"), 0o644); err != nil {
@@ -634,7 +634,7 @@ func TestTypePassRunsTypes(t *testing.T) {
 	uri := pathToURI(filePath)
 
 	c := startTestServer(t)
-	c.wait = 2 * time.Minute
+	c.wait = 3 * time.Minute
 	_ = c.initialize([]string{"utf-8"})
 	c.notify("textDocument/didOpen", DidOpenTextDocumentParams{
 		TextDocument: TextDocumentItem{URI: uri, LanguageID: "go", Version: 1, Text: typePassSrc},
