@@ -453,20 +453,20 @@ func (h *H) List2(w http.ResponseWriter, r *http.Request) error { return nil }
 // exits. Nothing here waits on the go command, so nothing depends on how
 // fast it is.
 type typePassGate struct {
-	started chan *directive.Package
+	started chan struct{}
 	finish  chan []directive.Diagnostic
 }
 
 func newTypePassGate() *typePassGate {
 	return &typePassGate{
-		started: make(chan *directive.Package),
+		started: make(chan struct{}),
 		finish:  make(chan []directive.Diagnostic),
 	}
 }
 
-func (g *typePassGate) pass(ctx context.Context, _ string, pkg *directive.Package) ([]directive.Diagnostic, error) {
+func (g *typePassGate) pass(ctx context.Context, _ string, _ *directive.Package) ([]directive.Diagnostic, error) {
 	select {
-	case g.started <- pkg:
+	case g.started <- struct{}{}:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
