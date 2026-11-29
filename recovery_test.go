@@ -418,3 +418,48 @@ func TestRecoveryRestoresHeaders(t *testing.T) {
 		t.Errorf("Content-Security-Policy = %q, want the outer middleware's", v)
 	}
 }
+
+// When the error writer panics too, the headers are put back again before
+// WriteText answers: the error writer's go, and an outer header that the
+// handler and the error writer deleted is back.
+func TestRecoveryRestoresHeadersForTheFallback(t *testing.T) {
+	orig := slog.Default()
+	slog.SetDefault(slog.New(&logCapture{}))
+	t.Cleanup(func() { slog.SetDefault(orig) })
+
+	routes := []handlers.Route{
+		{Key: "orders.export", Method: "GET", Prefix: "/app", Pattern: "/export", Surface: handlers.HTML, Auth: handlers.Public, Label: testRouteLabel},
+	}
+	mux := http.NewServeMux()
+	m := handlers.NewMount(mux, routes, nil, handlers.WithErrors(func(w http.ResponseWriter, r *http.Request, err error) {
+		w.Header().Set("X-Error-Page", "half-rendered")
+		w.Header().Del("Content-Security-Policy")
+		panic("error page failed")
+	}))
+	m.Handle(0, func(w http.ResponseWriter, r *http.Request) error {
+		w.Header().Del("Content-Security-Policy")
+		w.Header().Set("Content-Disposition", `attachment; filename="export.csv"`)
+		panic("export failed")
+	})
+	m.Done()
+	outer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "default-src 'self'")
+		mux.ServeHTTP(w, r)
+	})
+	rec := httptest.NewRecorder()
+	outer.ServeHTTP(rec, httptest.NewRequest("GET", "/app/export", nil))
+	if rec.Code != 500 {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	for _, h := range []string{"Content-Disposition", "X-Error-Page"} {
+		if v := rec.Header().Get(h); v != "" {
+			t.Errorf("%s = %q on the fallback, want none", h, v)
+		}
+	}
+	if v := rec.Header().Get("Content-Security-Policy"); v != "default-src 'self'" {
+		t.Errorf("Content-Security-Policy = %q, want the outer middleware's", v)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Errorf("Content-Type = %q, want WriteText's text/plain", ct)
+	}
+}

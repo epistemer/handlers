@@ -93,7 +93,6 @@ type flashCtxKey struct {
 
 type flashState struct {
 	incoming   []flashMsg
-	dirty      bool // the cookie held something that was dropped on reading
 	canReceive bool
 	mu         sync.Mutex
 	added      []flashMsg
@@ -130,15 +129,13 @@ func (t flashKeyTer) T(ctx context.Context, _ ...any) string {
 func (f *Flash) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var incoming []flashMsg
-		dirty := false
 		if c, err := r.Cookie(f.cookieName()); err == nil {
-			incoming, dirty = f.decodeCookie(r.Context(), c.Value)
+			incoming = f.decodeCookie(r.Context(), c.Value)
 		}
 
 		canReceive := r.Method != http.MethodHead && (!HTMX(r) || Boosted(r))
 		st := &flashState{
 			incoming:   incoming,
-			dirty:      dirty,
 			canReceive: canReceive,
 		}
 		req := r.WithContext(context.WithValue(r.Context(), flashCtxKey{f}, st))
@@ -378,15 +375,17 @@ func encodeMessages(msgs []flashMsg) string {
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-// decodeCookie returns the cookie's messages, and whether it held anything
-// that was dropped, so the cookie is rewritten.
-func (f *Flash) decodeCookie(ctx context.Context, val string) (msgs []flashMsg, dirty bool) {
+// decodeCookie returns the cookie's messages that can be read. What can't be
+// read is dropped; it leaves the cookie only when the cookie is written
+// anyway, for a delivery or an add, since a response that does neither
+// leaves the cookie alone (ADR 0007, N6).
+func (f *Flash) decodeCookie(ctx context.Context, val string) []flashMsg {
 	if val == "" {
-		return nil, false
+		return nil
 	}
 	if len(val) > maxCookieReadBytes {
 		slog.Default().DebugContext(ctx, "middleware: flash cookie exceeds 4 KiB")
-		return nil, true
+		return nil
 	}
 	var (
 		raw []byte
@@ -399,25 +398,23 @@ func (f *Flash) decodeCookie(ctx context.Context, val string) (msgs []flashMsg, 
 	}
 	if err != nil {
 		slog.Default().DebugContext(ctx, "middleware: malformed flash cookie", "err", err)
-		return nil, true
+		return nil
 	}
 	var wire []wireMsg
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		slog.Default().DebugContext(ctx, "middleware: malformed flash cookie JSON", "err", err)
-		return nil, true
+		return nil
 	}
 
 	var out []flashMsg
 	for _, wm := range wire {
 		if !validLevel(wm.Level) {
 			slog.Default().DebugContext(ctx, "middleware: unknown flash level in cookie", "level", wm.Level)
-			dirty = true
 			continue
 		}
 		if wm.Key == "" {
 			if len(wm.Args) > 0 {
 				slog.Default().DebugContext(ctx, "middleware: malformed flash message in cookie")
-				dirty = true
 				continue
 			}
 			out = append(out, flashMsg{Level: wm.Level, Text: wm.Text})
@@ -438,7 +435,6 @@ func (f *Flash) decodeCookie(ctx context.Context, val string) (msgs []flashMsg, 
 			}
 		}
 		if badArg {
-			dirty = true
 			continue
 		}
 		out = append(out, flashMsg{
@@ -447,7 +443,7 @@ func (f *Flash) decodeCookie(ctx context.Context, val string) (msgs []flashMsg, 
 			Args:  args,
 		})
 	}
-	return out, dirty
+	return out
 }
 
 type flashWriter struct {
@@ -606,7 +602,7 @@ func (w *flashWriter) decide(status int, ct string) {
 		isHTMLContentType(ct) &&
 		(status < http.StatusMultipleChoices || (status >= http.StatusBadRequest && status <= 599))
 
-	if !delivered && len(added) == 0 && !w.st.dirty {
+	if !delivered && len(added) == 0 {
 		return
 	}
 
@@ -638,7 +634,7 @@ func (w *flashWriter) decide(status int, ct string) {
 		slog.Default().WarnContext(ctx, "middleware: flash cookie exceeds 3 KiB, dropped oldest messages", "dropped", dropped)
 	}
 
-	if len(remaining) == 0 && len(w.st.incoming) == 0 && !w.st.dirty {
+	if len(remaining) == 0 && len(w.st.incoming) == 0 {
 		return
 	}
 
