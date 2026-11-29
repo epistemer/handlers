@@ -114,7 +114,10 @@ parameter has a source.
     `<Name> is also the variable of permission <key>`.
 - **Warnings** (append ` (warning)`; fail only with `-strict`):
   - `missing h:desc; the label is "<text>"`
-  - `h:perm "<k>" is used by this route only`
+  - `h:perm "<k>" is used by this route only` (`gen` and `vet` also count
+    committed routes of other packages that take `<k>` from this one; the
+    language server counts this package's routes only, so it can warn where
+    `vet` doesn't)
   - Against baseline (`the committed file` or `-baseline <git ref>`):
     `key "<k>" is gone since <baseline>: its translations and permission grants are orphaned`,
     `permission "<k>" is gone since <baseline>: its grants are orphaned`,
@@ -305,7 +308,8 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   Declaring a key in two packages is still an error. The `permissions`
   generator (inside `go tool genx`) and `vet` check that the package exists
   and declares the key; `gen` checks only its own file, so both can change
-  in one edit. Nothing is generated for a reference, and a binary that
+  in one edit. `vet` takes a package's routes package name from its
+  committed routes file, or `<package>routes` before its first `gen`. Nothing is generated for a reference, and a binary that
   mounts the taking package must link the declaring one, or `Register`
   panics with authguard's `permission "<p>" isn't declared`.
 - `authguard.New(a, ac)` panics if `a` or `ac` is nil. `Prepare` fails if
