@@ -438,11 +438,10 @@ func muxConflicts(a, b string) bool {
 
 // countCommittedTakingRoutes counts, per permission key, the routes of the
 // module's other committed routes files that take it from the routes package
-// fromPkg. With fromPkg empty (vet, before the package's first gen), it
-// counts the routes that take the key from any package.
+// fromPkg.
 func countCommittedTakingRoutes(modRoot, skipSource, skipOutRel, fromPkg string) map[string]int {
 	counts := make(map[string]int)
-	if modRoot == "" {
+	if modRoot == "" || fromPkg == "" {
 		return counts
 	}
 	_ = filepath.WalkDir(modRoot, func(path string, d fs.DirEntry, err error) error {
@@ -470,7 +469,7 @@ func countCommittedTakingRoutes(modRoot, skipSource, skipOutRel, fromPkg string)
 			}
 			takenPerms := make(map[string]bool)
 			for _, perm := range doc.Permissions {
-				if perm.From != "" && (fromPkg == "" || perm.From == fromPkg) {
+				if perm.From == fromPkg {
 					takenPerms[perm.Key] = true
 				}
 			}

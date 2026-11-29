@@ -231,9 +231,11 @@ func checkPackageDir(dir string) ([]directive.Diagnostic, error) {
 }
 
 // vetContext finds, for a handler package directory checked without gen's
-// flags, the name of its routes package (from the committed routes file
-// whose source is dir) and the routes of other committed files that take
-// its permissions, as gen computes them.
+// flags, the name of its routes package and the routes of other committed
+// files that take its permissions, as gen computes them. The name is the
+// committed routes file's, whose source is dir; before the package's first
+// gen there is none, and the name is <package>routes, as crossVet guesses
+// it (A8).
 func vetContext(dir string) (string, map[string]int) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -248,6 +250,11 @@ func vetContext(dir string) (string, map[string]int) {
 		return "", nil
 	}
 	pkgName, outRel := committedRoutesFor(modRoot, sourceRel)
+	if pkgName == "" {
+		if bp, err := build.Default.ImportDir(abs, 0); err == nil && bp.Name != "" {
+			pkgName = bp.Name + "routes"
+		}
+	}
 	return pkgName, countCommittedTakingRoutes(modRoot, sourceRel, outRel, pkgName)
 }
 

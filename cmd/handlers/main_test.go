@@ -263,3 +263,50 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 		t.Errorf("vet = (%d, %q), want exit 1 and %q", code, out, want)
 	}
 }
+
+// Before a package's first gen, vet takes its routes package to be
+// <package>routes (A8), for the own-package check and the count alike.
+func TestVetGuessesTheRoutesPackage(t *testing.T) {
+	bin := buildHandlers(t)
+	mod := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(mod, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := func(perm string) string {
+		return `package admin
+
+import "net/http"
+
+type H struct{}
+
+//h:key orders.list
+//h:method GET
+//h:path /orders
+//h:desc Orders
+//h:perm ` + perm + `
+func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
+`
+	}
+	write("go.mod", "module example.com/v\n\ngo 1.26\n")
+	write("admin/h.go", handler("orders.read from adminroutes"))
+	code, out, _ := runBin(t, bin, mod, "", "vet", "./admin")
+	want := "h:perm: adminroutes is this routes package; declare the permission here"
+	if code != 1 || !strings.Contains(out, want) {
+		t.Errorf("vet before gen = (%d, %q), want exit 1 and %q", code, out, want)
+	}
+
+	// A committed route takes orders.read from adminroutes, which admin will
+	// be: it counts, so the declaration isn't used by one route only.
+	write("admin/h.go", handler("orders.read"))
+	write("api/zz_apiroutes.routes.json", `{"domain":"routes/v1","producer":"handlers","source":"api.yaml","package":{"name":"apiroutes","dir":"api"},"surface":"json","prefix":"/api","routes":[{"key":"api.orders","method":"GET","pattern":"/orders","name":"Orders","var":"L10nOrders","text":"Orders","auth":"permission","permission":"orders.read","view":false,"search":false,"params":[],"operation":"orders"}],"permissions":[{"key":"orders.read","from":"adminroutes","level":"verified"}]}`)
+	if code, out, _ := runBin(t, bin, mod, "", "vet", "-strict", "./admin"); code != 0 || out != "" {
+		t.Errorf("vet -strict before gen, taken from adminroutes = (%d, %q), want (0, \"\")", code, out)
+	}
+}
