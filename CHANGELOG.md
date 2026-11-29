@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.5.1] - 2026-11-29
+
+Fixes from [review 0011](docs/reviews/0011-a7-build.md), the review that
+v0.4.0's fix commits and #26 were waiting for. The root module and `cmd`;
+`authguard` and `openapi` are unchanged and stay at v0.5.0.
+
+### Fixed
+- `middleware.Flash`: a response that delivers nothing and adds nothing no
+  longer rewrites a cookie the middleware couldn't fully read (amendment
+  A10, withdrawing that part of A8). A fragment that arrived with such a
+  cookie could write back messages another page had delivered, or delete
+  messages a later request had added, and on a GET it changed state. What
+  can't be read is still dropped whenever a delivery or an add writes the
+  cookie.
+- `handlers lsp`: exit stops a type pass in flight and its `go list`, so the
+  server no longer waits for it to finish.
+- The language server's stale-result test no longer depends on how fast
+  `go list` is; it had failed twice on Windows.
+
 ## [v0.5.0] - 2026-11-28
 
 Searching routes that have parameters (neozp H5, neozp ADR 0002). Amendment

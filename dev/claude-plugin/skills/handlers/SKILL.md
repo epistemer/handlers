@@ -5,9 +5,9 @@ description: How to use handlers (github.com/epistemer/handlers), neozp's route 
 
 # Using handlers
 
-Written for **handlers v0.5.0** (2026-11-28), with `authguard/v0.5.0`,
-`openapi/v0.5.0`, `cmd/v0.5.0`, `genx v0.2.0`, `i18n v0.3.1`, `errors v0.1.0`,
-and `auth v0.3.0`. Look at `go.mod`; if newer, read `CHANGELOG.md`.
+Written for **handlers v0.5.1** (2026-11-29), with `cmd/v0.5.1`,
+`authguard/v0.5.0`, `openapi/v0.5.0`, `genx v0.2.0`, `i18n v0.3.1`,
+`errors v0.1.0`, and `auth v0.3.0`. Look at `go.mod`; if newer, read `CHANGELOG.md`.
 `docs/interface.md` is the locked contract and `examples/shop` is a complete
 app with end-to-end tests; **the contract is `docs/interface.md`; when this
 skill and that file disagree, the file wins**. Load the `genx`, `i18n`,
@@ -270,7 +270,10 @@ for level, msg := range fl.Messages(ctx) { /* toast(level, msg.T(ctx)) */ }
 - The cookie: `__Host-flash` (`FlashName` changes the base), Secure,
   HttpOnly, SameSite=Lax, Path=/, 5 minutes, unsigned base64url JSON;
   `FlashInsecure()` drops Secure and the prefix (tie it to auth's
-  `cookie.insecure`).
+  `cookie.insecure`). It is written only when a response delivers messages
+  or adds some. A message it can't read is dropped then, and a response
+  that does neither leaves the cookie alone, unreadable parts and all
+  (v0.5.1, amendment A10).
 - **ui** shows flashes as toasts through its own interface,
   `Add(ctx, level string, msg i18n.Ter, args ...any)` and
   `Messages(ctx) iter.Seq2[string, i18n.Ter]`, which `*middleware.Flash`
