@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -288,7 +289,7 @@ func analyzePackageDir(dir, out, routesPkg string, extCounts map[string]int) (*d
 	}
 	pkg, diags := directive.Syntax(files, opts...)
 	if len(pkg.Routes) > 0 {
-		tDiags, err := directive.Types(dir, pkg, out)
+		tDiags, err := directive.Types(context.Background(), dir, pkg, out)
 		if err != nil {
 			return nil, nil, err
 		}
