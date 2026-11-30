@@ -3,6 +3,17 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+
+## 2026-11-30 — neozp D10–D12 (docs only)
+
+- **Decided by epistemer:** H6 dropped, with no method override (D11, which
+  closes Confab's F18 through ui's contract). The D9 audit's H1 isn't a
+  change of state (D10): `Flash` stays as it is. R3 gives
+  `handlers/middleware` six backlog items (D12).
+- **Landed:** interface.md's `Flash` notes D10, and the roadmap's backlog
+  gains item 8 and the H6 answer. No code and no release.
+- **Waiting on you:** nothing.
+
 ## 2026-11-28 — v0.5.0 released
 
 - **Tags:** `v0.5.0` on #29's merge, then `authguard`, `openapi` and `cmd`
