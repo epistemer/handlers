@@ -33,7 +33,8 @@ openapi.yaml ── the server generator S2 picks ─► the API's types and ser
 - **Interface first.** M1 ends by freezing `docs/interface.md`. After that a
   change to what an app writes or gets back is an amendment.
 - **Versions.** The first usable release is `v0.1.0`. `v1.0.0` is
-  epistemer's call.
+  epistemer's call. It waits until Confab uses handlers's whole surface with no open bug or
+  contradiction finding against it ([neozp D2](https://github.com/epistemer/neozp/blob/main/docs/decisions.md)).
 - **Sizes.** S is up to 1 day, M is 2–3 days, for one developer without AI
   help. They order the work; they don't promise dates.
 
