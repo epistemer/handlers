@@ -166,6 +166,13 @@ M3 and M4 are independent and can run side by side.
 6. `routes/v1` and a `permissions/v1` domain in genx, when a second package
    uses them.
 7. A golangci-lint plugin over the rule engine.
+8. In `handlers/middleware` (neozp D4, D12 R3, 2026-11-30): request ids,
+   access logs, security headers, compression, health checks and rate
+   limiting. zp has each; Confab hasn't asked for any yet.
+
+No method override: a form POST with `_method` never reaches a DELETE,
+PATCH or PUT route (H6 dropped by epistemer on 2026-11-30, neozp D11). A
+route that must work without script is declared POST.
 
 ## Risks
 
