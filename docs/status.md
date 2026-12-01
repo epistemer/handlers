@@ -3,6 +3,15 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-01 — v0.5.1 released
+
+- **Tags:** `v0.5.1` and `cmd/v0.5.1` on #33's merge (787fd66). `authguard`
+  and `openapi` are unchanged and stay at v0.5.0.
+- **CI:** #33 passed on every job after one re-run of an ubuntu job whose
+  `go build` couldn't download v0.5.0 from proxy.golang.org (a stream error).
+- **Skill:** current for v0.5.1, D10 and D11, in both copies.
+- **Waiting on epistemer:** nothing.
+
 ## 2026-11-30 — neozp D10–D12 (docs only)
 
 - **Decided by epistemer:** H6 dropped, with no method override (D11, which
