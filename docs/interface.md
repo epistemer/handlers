@@ -787,6 +787,10 @@ func (f *Flash) Messages(ctx context.Context) iter.Seq2[string, i18n.Ter]
   `float64`, and keys (rendered in the reader's locale); others are
   rendered when added (a `Ter` in the request's locale, the rest with
   `fmt.Sprint`).
+- **neozp D9.** Delivering a flash clears its cookie on the GET that shows
+  it. That isn't a change of state under D9: the server removes a one-shot
+  cookie it set for this very navigation (neozp D10, 2026-11-30, the D9
+  audit's H1).
 - **`Messages`** returns the messages that came with the request, oldest
   first, any number of times; nothing outside `f.Middleware`, nothing to a
   `HEAD` or an htmx request that isn't boosted, and none added during this

@@ -3,6 +3,16 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-11-30 — neozp D10–D12 (docs only)
+
+- **Decided by epistemer:** H6 dropped, with no method override (D11, which
+  closes Confab's F18 through ui's contract). The D9 audit's H1 isn't a
+  change of state (D10): `Flash` stays as it is. R3 gives
+  `handlers/middleware` six backlog items (D12).
+- **Landed:** interface.md's `Flash` notes D10, and the roadmap's backlog
+  gains item 8 and the H6 answer. No code and no release.
+- **Waiting on you:** nothing.
+
 ## 2026-11-29 — v0.5.1: v0.4.0's open review (0011), and the Windows flake
 
 The board item open since v0.4.0, "Gemini review of v0.4.0's fix commits
@@ -61,8 +71,9 @@ and of #26", is done ([review 0011](reviews/0011-a7-build.md), #33).
   editor can warn `h:perm "<k>" is used by this route only` where `vet`
   doesn't.
 
-**Waiting on epistemer:** the D9 flash item, unchanged. Its note now says
-that delivery is the only cookie write the flash itself makes on a GET.
+**Waiting on epistemer:** nothing. The D9 flash item was answered on
+2026-11-30 (D10): delivery is the only cookie write the flash itself makes on
+a GET, and that isn't a change of state.
 
 **Next.** Tag `v0.5.1` and `cmd/v0.5.1`; `authguard` and `openapi` have no
 changes and stay at v0.5.0. Then ui A10 (epistemer/ui#56) and Confab (F13).

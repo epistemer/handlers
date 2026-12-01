@@ -33,7 +33,8 @@ openapi.yaml ── the server generator S2 picks ─► the API's types and ser
 - **Interface first.** M1 ends by freezing `docs/interface.md`. After that a
   change to what an app writes or gets back is an amendment.
 - **Versions.** The first usable release is `v0.1.0`. `v1.0.0` is
-  epistemer's call.
+  epistemer's call. It waits until Confab uses handlers's whole surface with no open bug or
+  contradiction finding against it ([neozp D2](https://github.com/epistemer/neozp/blob/main/docs/decisions.md)).
 - **Sizes.** S is up to 1 day, M is 2–3 days, for one developer without AI
   help. They order the work; they don't promise dates.
 
@@ -173,6 +174,13 @@ M3 and M4 are independent and can run side by side.
 6. `routes/v1` and a `permissions/v1` domain in genx, when a second package
    uses them.
 7. A golangci-lint plugin over the rule engine.
+8. In `handlers/middleware` (neozp D4, D12 R3, 2026-11-30): request ids,
+   access logs, security headers, compression, health checks and rate
+   limiting. zp has each; Confab hasn't asked for any yet.
+
+No method override: a form POST with `_method` never reaches a DELETE,
+PATCH or PUT route (H6 dropped by epistemer on 2026-11-30, neozp D11). A
+route that must work without script is declared POST.
 
 ## Risks
 
