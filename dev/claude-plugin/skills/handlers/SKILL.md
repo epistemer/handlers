@@ -64,6 +64,10 @@ func (h *H) Order(w http.ResponseWriter, r *http.Request, id ids.OrderID) error
 | `body` | `^[1-9][0-9]*(B\|KiB\|MiB\|GiB)$` (`512KiB`, `20MiB`, fits in `int64`, not on `GET`) | registration's `WithMaxBody` |
 | `param` | `<name> [from <key>] [label <text>]`, at least one (`<name>` is a path parameter, once each). `from` names the parameter's **source**: a GET route of the same package without parameters that suggests its values (ui's suggestions protocol), which ui's palette turns into a remote select | readable parameter name; no source |
 
+handlers honours no `_method` (neozp D11): a form POST never reaches a
+`DELETE`, `PATCH` or `PUT` route. An action that must work without script
+declares its route `POST`; the others need script.
+
 `//h:entity` is retired (v0.5.0): write `from` on the parameter. An *entity
 route* is derived: a searchable route that isn't a view and whose single
 parameter has a source.
@@ -276,7 +280,10 @@ for level, msg := range fl.Messages(ctx) { /* toast(level, msg.T(ctx)) */ }
   `cookie.insecure`). It is written only when a response delivers messages
   or adds some. A message it can't read is dropped then, and a response
   that does neither leaves the cookie alone, unreadable parts and all
-  (v0.5.1, amendment A10).
+  (v0.5.1, amendment A10). Delivering a message clears the cookie on the GET
+  that shows it; that isn't a change of state (neozp D10: it removes a
+  one-shot cookie the server set for this navigation), so the flash stays as
+  it is.
 - **ui** shows flashes as toasts through its own interface,
   `Add(ctx, level string, msg i18n.Ter, args ...any)` and
   `Messages(ctx) iter.Seq2[string, i18n.Ter]`, which `*middleware.Flash`
