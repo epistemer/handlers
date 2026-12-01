@@ -2,7 +2,9 @@ package lsp
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"go/token"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/epistemer/handlers/cmd/internal/directive"
 )
 
 type testClient struct {
@@ -19,9 +23,17 @@ type testClient struct {
 	done     chan struct{}
 	exitCode int
 	nextID   int
+	wait     time.Duration // how long readMsg waits for a message
 }
 
 func startTestServer(t *testing.T) *testClient {
+	t.Helper()
+	return startTestServerWith(t, nil)
+}
+
+// startTestServerWith starts a server after set has changed it (its type
+// pass, say).
+func startTestServerWith(t *testing.T, set func(*Server)) *testClient {
 	t.Helper()
 	sr, cw := io.Pipe()
 	cr, sw := io.Pipe()
@@ -31,9 +43,14 @@ func startTestServer(t *testing.T) *testClient {
 		pw:   cw,
 		br:   bufio.NewReader(cr),
 		done: make(chan struct{}),
+		wait: 5 * time.Second,
+	}
+	s := NewServer(sr, sw)
+	if set != nil {
+		set(s)
 	}
 	go func() {
-		c.exitCode = Run(sr, sw)
+		c.exitCode = s.Serve()
 		close(c.done)
 		_ = sw.Close()
 		_ = sr.Close()
@@ -112,7 +129,7 @@ func (c *testClient) readMsg() rawRPC {
 			c.t.Fatalf("readMsg: %v", r.err)
 		}
 		return r.msg
-	case <-time.After(5 * time.Second):
+	case <-time.After(c.wait):
 		c.t.Fatalf("timed out waiting for server message")
 		return rawRPC{}
 	}
@@ -430,14 +447,60 @@ func (h *H) List2(w http.ResponseWriter, r *http.Request) error { return nil }
 	}
 }
 
-func TestTypePassOnSaveAndStaleDrop(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/lsptest\n\ngo 1.26.0\n"), 0o644); err != nil {
-		t.Fatal(err)
+// typePassGate stands in for the type pass so that a test decides when each
+// pass ends: a pass announces itself on started, then returns the
+// diagnostics the test sends on finish, or ctx's error when the server
+// exits. Nothing here waits on the go command, so nothing depends on how
+// fast it is.
+type typePassGate struct {
+	started chan struct{}
+	finish  chan []directive.Diagnostic
+}
+
+func newTypePassGate() *typePassGate {
+	return &typePassGate{
+		started: make(chan struct{}),
+		finish:  make(chan []directive.Diagnostic),
 	}
-	filePath := filepath.Join(dir, "handlers.go")
-	// Syntax-valid, but {rest...} requires string, not int64 (caught only by type pass on save!).
-	srcErr := `package admin
+}
+
+func (g *typePassGate) pass(ctx context.Context, _ string, _ *directive.Package) ([]directive.Diagnostic, error) {
+	select {
+	case g.started <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case diags := <-g.finish:
+		return diags, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// waitStarted waits for the worker to start the next pass.
+func (g *typePassGate) waitStarted(t *testing.T) {
+	t.Helper()
+	select {
+	case <-g.started:
+	case <-time.After(5 * time.Second):
+		// The pipes are synchronous: a server blocked writing a message the
+		// test didn't expect, such as a stale publish, starts no pass.
+		t.Fatal("timed out waiting for a type pass to start (is the server blocked on an unexpected message?)")
+	}
+}
+
+// end ends the pass in flight with diags.
+func (g *typePassGate) end(t *testing.T, diags ...directive.Diagnostic) {
+	t.Helper()
+	select {
+	case g.finish <- diags:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out ending a type pass")
+	}
+}
+
+const typePassSrc = `package admin
 
 import "net/http"
 
@@ -449,71 +512,143 @@ type H struct{}
 //h:desc Files
 func (h *H) Get(w http.ResponseWriter, r *http.Request, rest int64) error { return nil }
 `
-	if err := os.WriteFile(filePath, []byte(srcErr), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	uri := pathToURI(filePath)
 
-	c := startTestServer(t)
+func TestTypePassOnSaveAndStaleDrop(t *testing.T) {
+	filePath := filepath.Join(t.TempDir(), "handlers.go")
+	uri := pathToURI(filePath)
+	typeDiag := func(msg string) directive.Diagnostic {
+		return directive.Diagnostic{
+			Pos:      token.Position{Filename: filePath, Line: 11, Column: 1},
+			Severity: directive.Error,
+			Message:  msg,
+		}
+	}
+	gate := newTypePassGate()
+	c := startTestServerWith(t, func(s *Server) { s.typePass = gate.pass })
 	_ = c.initialize([]string{"utf-8"})
 
 	// Open -> syntax pass only -> 0 diagnostics.
 	c.notify("textDocument/didOpen", DidOpenTextDocumentParams{
-		TextDocument: TextDocumentItem{URI: uri, LanguageID: "go", Version: 1, Text: srcErr},
+		TextDocument: TextDocumentItem{URI: uri, LanguageID: "go", Version: 1, Text: typePassSrc},
 	})
 	pub := c.readDiagnosticsFor(uri)
 	if len(pub.Diagnostics) != 0 {
 		t.Fatalf("didOpen diagnostics = %+v, want 0 (syntax pass only)", pub.Diagnostics)
 	}
 
-	// Save -> type pass runs on worker and publishes the type error.
+	// Save -> the type pass runs on the worker, and its result is published.
 	c.notify("textDocument/didSave", DidSaveTextDocumentParams{
 		TextDocument: TextDocumentIdentifier{URI: uri},
 	})
+	gate.waitStarted(t)
+	gate.end(t, typeDiag("first pass"))
 	pub = c.readDiagnosticsFor(uri)
-	if len(pub.Diagnostics) != 1 || !strings.Contains(pub.Diagnostics[0].Message, "wildcard needs a string type") {
-		t.Fatalf("didSave diagnostics = %+v, want type error", pub.Diagnostics)
+	if len(pub.Diagnostics) != 1 || pub.Diagnostics[0].Message != "first pass" {
+		t.Fatalf("didSave diagnostics = %+v, want the type pass's", pub.Diagnostics)
 	}
 
-	// Trigger didSave then immediately didChange: stale type pass result must NOT overwrite the didChange diagnostics.
+	// Save, then change while that pass is still running: the change's
+	// diagnostics are published, and the pass's result is stale.
 	c.notify("textDocument/didSave", DidSaveTextDocumentParams{
 		TextDocument: TextDocumentIdentifier{URI: uri},
 	})
-	fixedSrc := strings.Replace(srcErr, "rest int64", "rest string", 1)
-	fixedSrc = strings.Replace(fixedSrc, "//h:method GET", "//h:method BAD", 1)
+	gate.waitStarted(t)
 	c.notify("textDocument/didChange", DidChangeTextDocumentParams{
 		TextDocument:   VersionedTextDocumentIdentifier{URI: uri, Version: 2},
-		ContentChanges: []TextDocumentContentChangeEvent{{Text: fixedSrc}},
+		ContentChanges: []TextDocumentContentChangeEvent{{Text: strings.Replace(typePassSrc, "//h:method GET", "//h:method BAD", 1)}},
 	})
 	pub = c.readDiagnosticsFor(uri)
-	if len(pub.Diagnostics) != 1 || !strings.Contains(pub.Diagnostics[0].Message, "h:method:") {
-		t.Fatalf("didChange diagnostics = %+v, want h:method error", pub.Diagnostics)
+	if len(pub.Diagnostics) != 1 || !strings.HasPrefix(pub.Diagnostics[0].Message, "h:method:") {
+		t.Fatalf("didChange diagnostics = %+v, want the h:method error", pub.Diagnostics)
 	}
-	// Send a hover request to ensure server finishes processing any pending typeResCh messages without sending stale diagnostics.
-	hid := c.request("textDocument/hover", HoverParams{
-		TextDocument: TextDocumentIdentifier{URI: uri},
-		Position:     Position{Line: 6, Character: 3},
+	gate.end(t, typeDiag("stale pass"))
+
+	// One worker runs the passes in order and typeResCh keeps that order, so
+	// anything the stale result published would arrive before the next
+	// pass's result. The stale result must publish nothing: the next two
+	// publishes are the change's, then the third pass's, and no others.
+	messages := func(pub PublishDiagnosticsParams) []string {
+		msgs := make([]string, 0, len(pub.Diagnostics))
+		for _, d := range pub.Diagnostics {
+			msgs = append(msgs, d.Message)
+		}
+		return msgs
+	}
+	c.notify("textDocument/didChange", DidChangeTextDocumentParams{
+		TextDocument:   VersionedTextDocumentIdentifier{URI: uri, Version: 3},
+		ContentChanges: []TextDocumentContentChangeEvent{{Text: strings.Replace(typePassSrc, "rest int64", "rest string", 1)}},
 	})
-	// Read until hover response; verify no unexpected diagnostics with "wildcard needs a string type" arrive.
-	for {
-		m := c.readMsg()
-		if m.Method == "textDocument/publishDiagnostics" {
-			var p PublishDiagnosticsParams
-			_ = json.Unmarshal(m.Params, &p)
-			for _, d := range p.Diagnostics {
-				if strings.Contains(d.Message, "wildcard needs a string type") {
-					t.Fatalf("received stale type-pass diagnostic after didChange: %+v", p)
-				}
-			}
-			continue
-		}
-		if m.ID != nil {
-			var gotID int
-			_ = json.Unmarshal(*m.ID, &gotID)
-			if gotID == hid {
-				break
-			}
-		}
+	if msgs := messages(c.readDiagnosticsFor(uri)); len(msgs) != 0 {
+		t.Fatalf("next publish = %q, want the change's, empty", msgs)
+	}
+	c.notify("textDocument/didSave", DidSaveTextDocumentParams{
+		TextDocument: TextDocumentIdentifier{URI: uri},
+	})
+	gate.waitStarted(t)
+	gate.end(t, typeDiag("third pass"))
+	if msgs := messages(c.readDiagnosticsFor(uri)); !slices.Equal(msgs, []string{"third pass"}) {
+		t.Fatalf("next publish = %q, want the third pass's", msgs)
+	}
+}
+
+func TestExitStopsTheTypePass(t *testing.T) {
+	filePath := filepath.Join(t.TempDir(), "handlers.go")
+	uri := pathToURI(filePath)
+	gate := newTypePassGate()
+	c := startTestServerWith(t, func(s *Server) { s.typePass = gate.pass })
+	_ = c.initialize([]string{"utf-8"})
+	c.notify("textDocument/didOpen", DidOpenTextDocumentParams{
+		TextDocument: TextDocumentItem{URI: uri, LanguageID: "go", Version: 1, Text: typePassSrc},
+	})
+	_ = c.readDiagnosticsFor(uri)
+	c.notify("textDocument/didSave", DidSaveTextDocumentParams{
+		TextDocument: TextDocumentIdentifier{URI: uri},
+	})
+	gate.waitStarted(t)
+
+	// The pass never ends on its own: exit has to cancel its context.
+	sid := c.request("shutdown", nil)
+	if resp := c.readResponse(sid); resp.Error != nil {
+		t.Fatalf("shutdown error: %+v", resp.Error)
+	}
+	c.notify("exit", nil)
+	if code := c.waitExit(); code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+}
+
+// TestTypePassRunsTypes runs the real type pass, which loads net/http with
+// go/packages: on a cold build cache that took 24 s on Linux, against 0.3 s
+// warm, so this test alone waits up to three minutes.
+func TestTypePassRunsTypes(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/lsptest\n\ngo 1.26.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	filePath := filepath.Join(dir, "handlers.go")
+	if err := os.WriteFile(filePath, []byte(typePassSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	uri := pathToURI(filePath)
+
+	c := startTestServer(t)
+	c.wait = 3 * time.Minute
+	_ = c.initialize([]string{"utf-8"})
+	c.notify("textDocument/didOpen", DidOpenTextDocumentParams{
+		TextDocument: TextDocumentItem{URI: uri, LanguageID: "go", Version: 1, Text: typePassSrc},
+	})
+	if pub := c.readDiagnosticsFor(uri); len(pub.Diagnostics) != 0 {
+		t.Fatalf("didOpen diagnostics = %+v, want 0 (syntax pass only)", pub.Diagnostics)
+	}
+
+	// Syntax-valid, but {rest...} needs a string, not int64: only the type
+	// pass on save sees it.
+	c.notify("textDocument/didSave", DidSaveTextDocumentParams{
+		TextDocument: TextDocumentIdentifier{URI: uri},
+	})
+	pub := c.readDiagnosticsFor(uri)
+	if len(pub.Diagnostics) != 1 || !strings.Contains(pub.Diagnostics[0].Message, "wildcard needs a string type") {
+		t.Fatalf("didSave diagnostics = %+v, want the type error", pub.Diagnostics)
 	}
 }
 

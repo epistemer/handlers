@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"go/build"
+	"go/parser"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
@@ -230,9 +233,12 @@ func checkPackageDir(dir string) ([]directive.Diagnostic, error) {
 }
 
 // vetContext finds, for a handler package directory checked without gen's
-// flags, the name of its routes package (from the committed routes file
-// whose source is dir) and the routes of other committed files that take
-// its permissions, as gen computes them.
+// flags, the name of its routes package and the routes of other committed
+// files that take its permissions, as gen computes them. The name is the
+// committed routes file's, whose source is dir. Before the package's first
+// gen there is none: the name is "", analyzePackageDir guesses it for the
+// own-package check, and the count takes routes from any package, since
+// gen's -out may name the package otherwise.
 func vetContext(dir string) (string, map[string]int) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -247,7 +253,24 @@ func vetContext(dir string) (string, map[string]int) {
 		return "", nil
 	}
 	pkgName, outRel := committedRoutesFor(modRoot, sourceRel)
-	return pkgName, countCommittedTakingRoutes(modRoot, sourceRel, outRel)
+	return pkgName, countCommittedTakingRoutes(modRoot, sourceRel, outRel, pkgName)
+}
+
+// firstPackageClause returns the package name of the first file, in name
+// order, that has one, as directive.Syntax names the package.
+func firstPackageClause(files map[string][]byte) string {
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	fset := token.NewFileSet()
+	for _, n := range names {
+		if f, _ := parser.ParseFile(fset, n, files[n], parser.PackageClauseOnly); f != nil && f.Name != nil {
+			return f.Name.Name
+		}
+	}
+	return ""
 }
 
 func analyzePackageDir(dir, out, routesPkg string, extCounts map[string]int) (*directive.Package, []directive.Diagnostic, error) {
@@ -279,6 +302,15 @@ func analyzePackageDir(dir, out, routesPkg string, extCounts map[string]int) (*d
 		return nil, nil, nil
 	}
 
+	// vet before the package's first gen: its routes package is taken to be
+	// <package>routes (A8), named from these files as directive.Syntax and
+	// crossVet name the package.
+	if routesPkg == "" {
+		if name := firstPackageClause(files); name != "" {
+			routesPkg = name + "routes"
+		}
+	}
+
 	var opts []directive.SyntaxOption
 	if routesPkg != "" {
 		opts = append(opts, directive.WithRoutesPackage(routesPkg))
@@ -288,7 +320,7 @@ func analyzePackageDir(dir, out, routesPkg string, extCounts map[string]int) (*d
 	}
 	pkg, diags := directive.Syntax(files, opts...)
 	if len(pkg.Routes) > 0 {
-		tDiags, err := directive.Types(dir, pkg, out)
+		tDiags, err := directive.Types(context.Background(), dir, pkg, out)
 		if err != nil {
 			return nil, nil, err
 		}

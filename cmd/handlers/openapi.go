@@ -79,7 +79,7 @@ func runOpenAPI(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel)
+	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel, cfg.pkgName)
 	doc, diags := analyzeOpenAPI(spec, cfg.sourceRel, cfg.pkgName, cfg.outRel, *keyPrefix, extCounts)
 
 	hasError := false

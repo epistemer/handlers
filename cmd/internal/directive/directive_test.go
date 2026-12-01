@@ -222,7 +222,7 @@ func TestTypesCases(t *testing.T) {
 					out = filepath.Join(caseDir, filepath.FromSlash(outRel))
 				}
 			}
-			tDiags, err := directive.Types(caseDir, pkg, out)
+			tDiags, err := directive.Types(t.Context(), caseDir, pkg, out)
 			if err != nil {
 				t.Fatalf("Types(%s): %v", caseDir, err)
 			}
@@ -318,7 +318,7 @@ func TestTypesParamInfo(t *testing.T) {
 	if len(diags) != 0 {
 		t.Fatalf("unexpected syntax diags: %v", diags)
 	}
-	tDiags, err := directive.Types(dir, pkg, "")
+	tDiags, err := directive.Types(t.Context(), dir, pkg, "")
 	if err != nil {
 		t.Fatal(err)
 	}

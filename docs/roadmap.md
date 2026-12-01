@@ -155,6 +155,14 @@ M3 and M4 are independent and can run side by side.
 | ☑ | A9.2 | `//h:param <name> from <key>` replacing `//h:entity`; `Param.Kind`, `Bits`, `From`, `Canon`; `Table.Link`; `Hit.Link`; `routes/v1` `from`; `vet` and the language server | M | `Table.Link` writes the builders' URLs in `testdata/app`, reviewed ([0010](reviews/0010-a9-build.md)) (#29) |
 | ☑ | A9.3 | Release v0.5.0 with `authguard`, `openapi` and `cmd`; the skill | S | Tags pushed (#30) |
 
+## v0.4.0's open review (v0.5.1)
+
+| ✓ | ID | Item | Size | Done when |
+|---|----|------|------|-----------|
+| ☑ | R1.1 | A Gemini review of Claude's fix commits on #25 and #26, and a review of #26 by the other model family ([0011](reviews/0011-a7-build.md)) | S | Every finding fixed or answered |
+| ☑ | R1.2 | `TestTypePassOnSaveAndStaleDrop`, which failed twice on Windows | S | Doesn't depend on how fast `go list` is |
+| ☐ | R1.3 | Release v0.5.1 and `cmd/v0.5.1` | S | Tags checked through the proxy |
+
 ## After v0.1.0 (backlog)
 
 1. Breadcrumbs from a `parent` directive.

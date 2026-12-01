@@ -109,7 +109,9 @@ func Serve(
 	restore := func() {
 		h := rw.Header()
 		clear(h)
-		for k, v := range before {
+		// A copy each time: an error writer that changes a value in place
+		// and then panics can't change what the second restore puts back.
+		for k, v := range before.Clone() {
 			h[k] = v
 		}
 	}

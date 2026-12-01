@@ -436,7 +436,11 @@ func muxConflicts(a, b string) bool {
 	return !tryServeMux(m, b)
 }
 
-func countCommittedTakingRoutes(modRoot, skipSource, skipOutRel string) map[string]int {
+// countCommittedTakingRoutes counts, per permission key, the routes of the
+// module's other committed routes files that take it from the routes package
+// fromPkg, or from any package when fromPkg is "": before a package's first
+// gen, vet doesn't know the name gen will give it.
+func countCommittedTakingRoutes(modRoot, skipSource, skipOutRel, fromPkg string) map[string]int {
 	counts := make(map[string]int)
 	if modRoot == "" {
 		return counts
@@ -466,7 +470,7 @@ func countCommittedTakingRoutes(modRoot, skipSource, skipOutRel string) map[stri
 			}
 			takenPerms := make(map[string]bool)
 			for _, perm := range doc.Permissions {
-				if perm.From != "" {
+				if perm.From != "" && (fromPkg == "" || perm.From == fromPkg) {
 					takenPerms[perm.Key] = true
 				}
 			}

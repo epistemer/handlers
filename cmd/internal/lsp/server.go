@@ -3,6 +3,7 @@ package lsp
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"go/build"
@@ -89,6 +90,11 @@ type Server struct {
 	typeResCh     chan typePassResult
 	doneCh        chan struct{}
 	workerWG      sync.WaitGroup
+
+	// typePass runs one package's type pass on the worker. Its ctx is
+	// cancelled when Serve returns, which stops the go command. Tests
+	// replace it to decide when a pass ends.
+	typePass func(ctx context.Context, dir string, pkg *directive.Package) ([]directive.Diagnostic, error)
 }
 
 // Run runs the language server on in and out and returns the process exit code.
@@ -108,6 +114,9 @@ func NewServer(in io.Reader, out io.Writer) *Server {
 		workerPending: make(map[pkgKey]typePassJob),
 		typeResCh:     make(chan typePassResult, 8),
 		doneCh:        make(chan struct{}),
+		typePass: func(ctx context.Context, dir string, pkg *directive.Package) ([]directive.Diagnostic, error) {
+			return directive.Types(ctx, dir, pkg, "")
+		},
 	}
 	s.workerCond = sync.NewCond(&s.workerMu)
 	return s
@@ -118,10 +127,13 @@ func (s *Server) Serve() int {
 	readCh := make(chan readEvent, 8)
 	go s.readLoop(readCh)
 
+	ctx, cancel := context.WithCancel(context.Background())
 	s.workerWG.Add(1)
-	go s.typeWorker()
+	go s.typeWorker(ctx)
 
 	defer func() {
+		// Stop a pass in flight, so exit doesn't wait for its go command.
+		cancel()
 		close(s.doneCh)
 		s.workerMu.Lock()
 		s.workerClosed = true
@@ -176,7 +188,7 @@ func (s *Server) readLoop(ch chan<- readEvent) {
 	}
 }
 
-func (s *Server) typeWorker() {
+func (s *Server) typeWorker(ctx context.Context) {
 	defer s.workerWG.Done()
 	for {
 		s.workerMu.Lock()
@@ -193,7 +205,7 @@ func (s *Server) typeWorker() {
 		delete(s.workerPending, key)
 		s.workerMu.Unlock()
 
-		diags, err := directive.Types(job.dir, job.pkg, "")
+		diags, err := s.typePass(ctx, job.dir, job.pkg)
 		select {
 		case s.typeResCh <- typePassResult{
 			pkgKey: job.pkgKey,

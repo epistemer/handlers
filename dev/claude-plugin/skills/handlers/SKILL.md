@@ -5,9 +5,9 @@ description: How to use handlers (github.com/epistemer/handlers), neozp's route 
 
 # Using handlers
 
-Written for **handlers v0.5.0** (2026-11-28), with `authguard/v0.5.0`,
-`openapi/v0.5.0`, `cmd/v0.5.0`, `genx v0.2.0`, `i18n v0.3.1`, `errors v0.1.0`,
-and `auth v0.3.0`. Look at `go.mod`; if newer, read `CHANGELOG.md`.
+Written for **handlers v0.5.1** (2026-11-29), with `cmd/v0.5.1`,
+`authguard/v0.5.0`, `openapi/v0.5.0`, `genx v0.2.0`, `i18n v0.3.1`,
+`errors v0.1.0`, and `auth v0.3.0`. Look at `go.mod`; if newer, read `CHANGELOG.md`.
 `docs/interface.md` is the locked contract and `examples/shop` is a complete
 app with end-to-end tests; **the contract is `docs/interface.md`; when this
 skill and that file disagree, the file wins**. Load the `genx`, `i18n`,
@@ -64,6 +64,10 @@ func (h *H) Order(w http.ResponseWriter, r *http.Request, id ids.OrderID) error
 | `body` | `^[1-9][0-9]*(B\|KiB\|MiB\|GiB)$` (`512KiB`, `20MiB`, fits in `int64`, not on `GET`) | registration's `WithMaxBody` |
 | `param` | `<name> [from <key>] [label <text>]`, at least one (`<name>` is a path parameter, once each). `from` names the parameter's **source**: a GET route of the same package without parameters that suggests its values (ui's suggestions protocol), which ui's palette turns into a remote select | readable parameter name; no source |
 
+handlers honours no `_method` (neozp D11): a form POST never reaches a
+`DELETE`, `PATCH` or `PUT` route. An action that must work without script
+declares its route `POST`; the others need script.
+
 `//h:entity` is retired (v0.5.0): write `from` on the parameter. An *entity
 route* is derived: a searchable route that isn't a view and whose single
 parameter has a source.
@@ -114,7 +118,10 @@ parameter has a source.
     `<Name> is also the variable of permission <key>`.
 - **Warnings** (append ` (warning)`; fail only with `-strict`):
   - `missing h:desc; the label is "<text>"`
-  - `h:perm "<k>" is used by this route only`
+  - `h:perm "<k>" is used by this route only` (`gen` and `vet` also count
+    committed routes of other packages that take `<k>` from this one; the
+    language server counts this package's routes only, so it can warn where
+    `vet` doesn't)
   - Against baseline (`the committed file` or `-baseline <git ref>`):
     `key "<k>" is gone since <baseline>: its translations and permission grants are orphaned`,
     `permission "<k>" is gone since <baseline>: its grants are orphaned`,
@@ -270,7 +277,13 @@ for level, msg := range fl.Messages(ctx) { /* toast(level, msg.T(ctx)) */ }
 - The cookie: `__Host-flash` (`FlashName` changes the base), Secure,
   HttpOnly, SameSite=Lax, Path=/, 5 minutes, unsigned base64url JSON;
   `FlashInsecure()` drops Secure and the prefix (tie it to auth's
-  `cookie.insecure`).
+  `cookie.insecure`). It is written only when a response delivers messages
+  or adds some. A message it can't read is dropped then, and a response
+  that does neither leaves the cookie alone, unreadable parts and all
+  (v0.5.1, amendment A10). Delivering a message clears the cookie on the GET
+  that shows it; that isn't a change of state (neozp D10: it removes a
+  one-shot cookie the server set for this navigation), so the flash stays as
+  it is.
 - **ui** shows flashes as toasts through its own interface,
   `Add(ctx, level string, msg i18n.Ter, args ...any)` and
   `Messages(ctx) iter.Seq2[string, i18n.Ter]`, which `*middleware.Flash`
@@ -302,7 +315,8 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   Declaring a key in two packages is still an error. The `permissions`
   generator (inside `go tool genx`) and `vet` check that the package exists
   and declares the key; `gen` checks only its own file, so both can change
-  in one edit. Nothing is generated for a reference, and a binary that
+  in one edit. `vet` takes a package's routes package name from its
+  committed routes file, or `<package>routes` before its first `gen`. Nothing is generated for a reference, and a binary that
   mounts the taking package must link the declaring one, or `Register`
   panics with authguard's `permission "<p>" isn't declared`.
 - `authguard.New(a, ac)` panics if `a` or `ac` is nil. `Prepare` fails if

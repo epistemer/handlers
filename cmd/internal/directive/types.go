@@ -1,6 +1,7 @@
 package directive
 
 import (
+	"context"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -47,13 +48,15 @@ func buildTextUnmarshaler() *types.Interface {
 }
 
 // Types type-checks the package in dir with go/packages and checks parameter types (§4.2).
-// It returns only the diagnostics that need type information.
-func Types(dir string, pkg *Package, out string) ([]Diagnostic, error) {
+// It returns only the diagnostics that need type information. Cancelling ctx
+// stops the go command it runs.
+func Types(ctx context.Context, dir string, pkg *Package, out string) ([]Diagnostic, error) {
 	if pkg == nil || len(pkg.Routes) == 0 {
 		return nil, nil
 	}
 
 	cfg := &packages.Config{
+		Context: ctx,
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
 			packages.NeedImports | packages.NeedTypes | packages.NeedTypesInfo |
 			packages.NeedSyntax | packages.NeedModule,
