@@ -454,6 +454,18 @@ link. ui's `ui/palette` does all of this for a command palette.
   builder (`adminroutes.EventsDelete doesn't exist yet: generate the route
   before linking to it`): remove the link, generate, link again. No stub
   tool is needed.
+- **A second surface in one app** (Confab's speaker portal, findings F48):
+  a second routes package (`-prefix /portal`, its own handler type and
+  `genx.yaml` producer, its own `Register` on its own mux behind the same
+  `a.Load(auth.Cookie())`). Share one auth, one guard and one flash; keep per
+  surface the error writer, the middleware that puts the actions gate, label
+  cache, theme and flash into the context, and the shell. A permission can
+  belong to the new surface (`portal.talks`) and a group of the same
+  `auth/access` holds it. Handler packages can't import each other's
+  generated package before it exists: stage the first `genx` run with
+  directive-only stubs, then add the real handlers. A permission opens a
+  surface; a rule about *one* thing (this speaker's talks) is the app's
+  check, in the store, until auth has a resource scope.
 - **Surface isolation:** mount admin (`auth.Cookie()`) and API
   (`auth.Bearer()`) on separate `http.ServeMux` instances so cookies cannot
   reach API routes or bearer tokens reach admin routes.
