@@ -3,6 +3,16 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-01 — v0.5.3: the nested modules require the root v0.5.2
+
+- **Landed:** `cmd`, `authguard` and `openapi` require the root at v0.5.2,
+  as #30 did for v0.5.0; `examples/shop` and the two test apps pin it too.
+  Found by the advisor review of neozp's 2026-12-01 session: a standalone
+  `go install …/cmd/handlers@v0.5.2` had built against root v0.5.0.
+- **Tags:** `authguard/v0.5.3`, `openapi/v0.5.3` and `cmd/v0.5.3`. The root
+  stays at v0.5.2 (it didn't change).
+- **Waiting on epistemer:** nothing.
+
 ## 2026-12-01 — v0.5.2: the language server gets vet's context (C1)
 
 - **Landed:** `handlers lsp` runs the syntax pass with the routes package's

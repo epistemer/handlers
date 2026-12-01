@@ -170,6 +170,13 @@ M3 and M4 are independent and can run side by side.
 | ☑ | R2.1 | `handlers lsp` reads vet's context (the routes package, the other packages' taking routes) on open and save (review 0011, C1) | S | Protocol tests count the reads, with no sleeps ([0012](reviews/0012-lsp-context.md)) |
 | ☑ | R2.2 | Release v0.5.2 and `cmd/v0.5.2` | S | Tags checked through the proxy |
 
+## The nested modules' requirement (v0.5.3)
+
+| ✓ | ID | Item | Size | Done when |
+|---|----|------|------|-----------|
+| ☑ | R3.1 | `cmd`, `authguard` and `openapi` require the root at v0.5.2 | S | A standalone `go install` of `cmd` resolves the root to v0.5.2 |
+| ☑ | R3.2 | Tag `authguard/v0.5.3`, `openapi/v0.5.3` and `cmd/v0.5.3` | S | Tags checked through the proxy |
+
 ## After v0.1.0 (backlog)
 
 1. Breadcrumbs from a `parent` directive.
