@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.5.3] - 2026-12-01
+
+The nested modules require the root at v0.5.2, as #30 did for v0.5.0. No
+root change: the root stays at v0.5.2.
+
+### Changed
+- `cmd`, `authguard` and `openapi` require `github.com/epistemer/handlers`
+  v0.5.2 (they required v0.5.0). A standalone
+  `go install github.com/epistemer/handlers/cmd/handlers@v0.5.3` now builds
+  against the root that has v0.5.1's flash and recovery fixes, not v0.5.0's.
+  `examples/shop` and the test apps pin v0.5.2 too.
+
 ## [v0.5.2] - 2026-12-01
 
 The language server (`cmd`) gets vet's context; review 0011's C1. The root
