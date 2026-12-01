@@ -420,7 +420,7 @@ link. ui's `ui/palette` does all of this for a command palette.
 ## Editor and agent tools
 
 - `go tool handlers lsp`: syntax diagnostics on open/change, syntax + type
-  pass on save, completion (`//h:`, values, handler params, `from`/`label`
+  pass on save (with vet's context: the routes package and the other packages' taking routes, read on open and save; from v0.5.2), completion (`//h:`, values, handler params, `from`/`label`
   and route keys after `from`), hover, go-to-definition on `from`'s key, UTF-8/UTF-16 position negotiation.
 - `dev/vscode`: VS Code client for `handlers lsp` + TextMate grammar.
 - `dev/claude-plugin`: `PostToolUse` hook (`handlers vet -hook`) + this skill

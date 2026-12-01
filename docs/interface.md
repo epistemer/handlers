@@ -944,7 +944,10 @@ but not with `==`: it points at the table's copy of the route.
   names (`body` included), values (the four `body` units included) and
   parameter names; hover (`body` shows the byte count, as `20MiB = 20 971 520 bytes`);
   definition for `from`'s key (A9; for `entity` before). It negotiates UTF-8 positions when the client
-  offers them, else UTF-16.
+  offers them, else UTF-16. Its directive pass has vet's context (the routes
+  package's name, and the committed routes of other packages that take its
+  permissions), read when a file of a handler package is opened or saved
+  (v0.5.2); it is advisory, and `vet`, the hook and `gen` are the checks.
 - `dev/vscode`: the VS Code extension, a client of `handlers lsp`, with the
   TextMate grammar for directives.
 - `dev/claude-plugin`: a Claude Code plugin with the `vet -hook` hook and,
