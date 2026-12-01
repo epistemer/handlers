@@ -3,6 +3,19 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-01 — v0.5.2: the language server gets vet's context (C1)
+
+- **Landed:** `handlers lsp` runs the syntax pass with the routes package's
+  name and the committed taking-routes counts, as `vet` does (review 0011,
+  C1). Read on open and save, cached per directory, dropped when the last
+  file of the directory closes; skipped for a package with no `//h:`.
+  Tests count the reads with no sleeps: [review 0012](reviews/0012-lsp-context.md).
+- **Reviewed by:** Gemini 4 Carbon (Medium), about 55k tokens (Argon wasn't
+  among agy's models today). Answered in the review file.
+- **Tags:** `v0.5.2` and `cmd/v0.5.2`; `authguard` and `openapi` stay at
+  v0.5.0.
+- **Waiting on epistemer:** nothing.
+
 ## 2026-12-01 — v0.5.1 released
 
 - **Tags:** `v0.5.1` and `cmd/v0.5.1` on #33's merge (787fd66). `authguard`

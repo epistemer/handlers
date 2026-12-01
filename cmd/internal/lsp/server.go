@@ -95,11 +95,36 @@ type Server struct {
 	// cancelled when Serve returns, which stops the go command. Tests
 	// replace it to decide when a pass ends.
 	typePass func(ctx context.Context, dir string, pkg *directive.Package) ([]directive.Diagnostic, error)
+
+	// vetContext gives a handler package directory what vet and the hook
+	// know about it from the module's committed routes files: the name of
+	// its routes package, and how many routes of other routes packages take
+	// its permissions. It is nil in a bare server, which then runs the pass
+	// without that context. (Only the message loop touches ctxCache.)
+	vetContext func(dir string) (routesPkg string, external map[string]int)
+	ctxCache   map[string]vetCtx // keyed by package directory
+}
+
+// vetCtx is one directory's context, read when a file in it is opened or
+// saved. A file changed on disk by gen, or another package's routes file,
+// shows in it at the next save, not at the next keystroke.
+type vetCtx struct {
+	routesPkg string
+	external  map[string]int
 }
 
 // Run runs the language server on in and out and returns the process exit code.
 func Run(in io.Reader, out io.Writer) int {
 	return NewServer(in, out).Serve()
+}
+
+// RunWithContext is Run with vet's context for a package directory: the
+// routes package's name and the permission counts of other committed routes
+// files (see Server.vetContext).
+func RunWithContext(in io.Reader, out io.Writer, vetContext func(dir string) (string, map[string]int)) int {
+	s := NewServer(in, out)
+	s.vetContext = vetContext
+	return s.Serve()
 }
 
 // NewServer constructs a language server reading from in and writing to out.
@@ -111,6 +136,7 @@ func NewServer(in io.Reader, out io.Writer) *Server {
 		openDocs:      make(map[string]*openDoc),
 		fileCache:     make(map[string]cachedFile),
 		pkgStates:     make(map[pkgKey]*pkgState),
+		ctxCache:      make(map[string]vetCtx),
 		workerPending: make(map[pkgKey]typePassJob),
 		typeResCh:     make(chan typePassResult, 8),
 		doneCh:        make(chan struct{}),
@@ -409,7 +435,7 @@ func (s *Server) onDidOpen(params DidOpenTextDocumentParams) {
 	ps := s.ensurePkgState(key)
 	ps.gen++
 	ps.typeDiags = nil
-	s.runSyntaxForPackage(key, ps)
+	s.runSyntaxForPackage(key, ps, true)
 	s.publishForPackage(key, ps)
 }
 
@@ -432,7 +458,7 @@ func (s *Server) onDidChange(params DidChangeTextDocumentParams) {
 		if oldPS := s.pkgStates[oldKey]; oldPS != nil {
 			oldPS.gen++
 			oldPS.typeDiags = nil
-			s.runSyntaxForPackage(oldKey, oldPS)
+			s.runSyntaxForPackage(oldKey, oldPS, false)
 			s.publishForPackage(oldKey, oldPS)
 		}
 	}
@@ -440,7 +466,7 @@ func (s *Server) onDidChange(params DidChangeTextDocumentParams) {
 	ps := s.ensurePkgState(newKey)
 	ps.gen++
 	ps.typeDiags = nil
-	s.runSyntaxForPackage(newKey, ps)
+	s.runSyntaxForPackage(newKey, ps, false)
 	s.publishForPackage(newKey, ps)
 }
 
@@ -462,7 +488,7 @@ func (s *Server) onDidSave(params DidSaveTextDocumentParams) {
 	ps := s.ensurePkgState(key)
 	ps.gen++
 	ps.typeDiags = nil
-	s.runSyntaxForPackage(key, ps)
+	s.runSyntaxForPackage(key, ps, true)
 
 	if ps.pkg != nil && len(ps.pkg.Routes) > 0 {
 		s.enqueueTypePass(typePassJob{
@@ -490,11 +516,17 @@ func (s *Server) onDidClose(params DidCloseTextDocumentParams) {
 		ps := s.ensurePkgState(key)
 		ps.gen++
 		ps.typeDiags = nil
-		s.runSyntaxForPackage(key, ps)
+		s.runSyntaxForPackage(key, ps, false)
 		s.publishForPackage(key, ps)
 	} else {
 		delete(s.pkgStates, key)
 	}
+	for _, d := range s.openDocs {
+		if d.dir == doc.dir {
+			return
+		}
+	}
+	delete(s.ctxCache, doc.dir) // nothing open in the directory: read it afresh next time
 }
 
 func (s *Server) handleTypePassResult(res typePassResult) {
@@ -529,14 +561,56 @@ func (s *Server) hasOpenDocInPkg(key pkgKey) bool {
 	return false
 }
 
-func (s *Server) runSyntaxForPackage(key pkgKey, ps *pkgState) {
+// runSyntaxForPackage runs the syntax pass on the package's files. refresh
+// reads vet's context again from disk first (on open and save; a change
+// reuses what was read).
+func (s *Server) runSyntaxForPackage(key pkgKey, ps *pkgState, refresh bool) {
 	files := s.collectPackageFiles(key)
 	if len(files) == 0 {
 		ps.pkg = nil
 		ps.syntaxDiags = nil
 		return
 	}
-	ps.pkg, ps.syntaxDiags = directive.Syntax(files)
+	if s.vetContext != nil && hasDirectives(files) {
+		if _, cached := s.ctxCache[key.dir]; refresh || !cached {
+			routesPkg, external := s.vetContext(key.dir)
+			s.ctxCache[key.dir] = vetCtx{routesPkg: routesPkg, external: external}
+		}
+	}
+	ps.pkg, ps.syntaxDiags = directive.Syntax(files, s.syntaxOptions(key, files)...)
+}
+
+// hasDirectives reports whether any file has an //h: directive: a package
+// without one isn't a handler package, and costs no walk of the module.
+func hasDirectives(files map[string][]byte) bool {
+	for _, b := range files {
+		if bytes.Contains(b, []byte("//h:")) {
+			return true
+		}
+	}
+	return false
+}
+
+// syntaxOptions gives the syntax pass what vet gives it for the same
+// directory: the cached context, and, before the package's first gen, a
+// routes package taken to be <package>routes (A8).
+func (s *Server) syntaxOptions(key pkgKey, files map[string][]byte) []directive.SyntaxOption {
+	if s.vetContext == nil || !hasDirectives(files) {
+		return nil
+	}
+	c := s.ctxCache[key.dir]
+	routesPkg := c.routesPkg
+	if routesPkg == "" && key.pkgName != "" {
+		routesPkg = key.pkgName + "routes"
+	}
+	var opts []directive.SyntaxOption
+	if routesPkg != "" {
+		opts = append(opts, directive.WithRoutesPackage(routesPkg))
+	}
+	if c.external != nil {
+		opts = append(opts, directive.WithExternalPermCounts(c.external))
+	}
+	return opts
 }
 
 func (s *Server) collectPackageFiles(key pkgKey) map[string][]byte {

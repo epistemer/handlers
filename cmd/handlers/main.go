@@ -55,7 +55,7 @@ func runLSP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: handlers lsp")
 		return 2
 	}
-	return lsp.Run(stdin, stdout)
+	return lsp.RunWithContext(stdin, stdout, vetContext)
 }
 
 func runVet(args []string, stdin io.Reader, stdout, stderr io.Writer) int {

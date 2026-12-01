@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.5.2] - 2026-12-01
+
+The language server (`cmd`) gets vet's context; review 0011's C1. The root
+module is unchanged.
+
+### Fixed
+- `handlers lsp` runs the directive pass with what `vet` and the hook know
+  from the module's committed `zz_*.routes.json` files: the routes package's
+  name (so `h:perm: <P> is this routes package` shows in the editor, and a
+  package that hasn't been generated yet takes `<package>routes`, A8) and
+  the committed routes of other packages that take its permissions (so the
+  `used by this route only` warning agrees with `vet` and `gen`). It reads
+  them when a file of a handler package is opened or saved, and a change
+  reuses what was read; a package with no `//h:` directive reads nothing.
+  After `gen` writes a routes file, the next save shows it. `vet`, the hook
+  and `gen` are still the checks that count.
+
 ## [v0.5.1] - 2026-11-29
 
 Fixes from [review 0011](docs/reviews/0011-a7-build.md), the review that
