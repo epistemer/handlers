@@ -3,6 +3,32 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-02 — v0.6.0: a fresh-proof window, links that aren't errors yet, API keys
+
+- **Asked by you:** neozp D13 (2026-12-02): Confab's F52, F37 and the handlers
+  half of F56, each as its default.
+- **Landed:**
+  - A11: `//h:within <duration>` and `x-within`, `routes/v1` `withinSeconds`,
+    `Route.Within`, checked by `vet` and the language server;
+    `handlerstest.Guard` fakes it. [ADR 0009](adr/0009-fresh-proof-and-not-yet-links.md).
+  - A12: `handlers gen` doesn't refuse a link to a builder it is about to write.
+    The decision said "generate, then fail if the package still doesn't
+    type-check"; `gen` writes only the table (the builders come after it from
+    the routes generator), so it can't re-check, and `vet`, which runs after
+    generation, is the check. Said in the ADR.
+  - A13: `authguard.WithAPIKeys` (verify, scope and the owner's permission, a
+    wrong-key limit, `KeyFrom`, never a session route, a page or a route with
+    a window), and `auth.Within` in `authguard`; `Guard.Check` may replace
+    `*r`. The option takes the header, not the `access.Access` the sketch
+    named: `New` already has it.
+- **Reviewed** by Gemini 4 Carbon (High), diff only, in a scratch folder
+  ([0013](reviews/0013-within-and-not-yet.md)): bundled compiler errors are
+  classified line by line, an unresolved parameter type is reported,
+  `x-within` on a path or the document is an error, `Mount` and the fake
+  guard refuse a window they can't honour. The `authguard` diff (A13) was
+  reviewed too ([0014](reviews/0014-api-keys-guard.md)).
+- **Waiting on epistemer:** nothing.
+
 ## 2026-12-01 — v0.5.3: the nested modules require the root v0.5.2
 
 - **Landed:** `cmd`, `authguard` and `openapi` require the root at v0.5.2,

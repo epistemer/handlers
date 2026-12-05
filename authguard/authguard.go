@@ -9,9 +9,11 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/epistemer/auth"
 	"github.com/epistemer/auth/access"
+	"github.com/epistemer/auth/apikey"
 	"github.com/epistemer/handlers"
 )
 
@@ -19,21 +21,32 @@ type guard struct {
 	a  *auth.Auth
 	ac *access.Access
 
+	keys *keyGuard // nil without WithAPIKeys
+
 	permsOnce sync.Once
 	perms     map[string]*access.Perm
 }
 
+// Option configures New.
+type Option func(*guard)
+
 // New returns a Guard over auth: session routes need a verified session
 // (a.Check), permission routes a.Check with ac.Can of the declared
-// permission. It panics if a or ac is nil.
-func New(a *auth.Auth, ac *access.Access) handlers.Guard {
+// permission. A route with a Within window (A11) also needs a proof made no
+// longer ago than the window (auth.Within): an older proof is auth.ErrStale.
+// It panics if a or ac is nil.
+func New(a *auth.Auth, ac *access.Access, opts ...Option) handlers.Guard {
 	if a == nil {
 		panic("authguard: nil auth")
 	}
 	if ac == nil {
 		panic("authguard: nil access")
 	}
-	return &guard{a: a, ac: ac}
+	g := &guard{a: a, ac: ac}
+	for _, o := range opts {
+		o(g)
+	}
+	return g
 }
 
 func (g *guard) perm(key string) (*access.Perm, bool) {
@@ -47,6 +60,15 @@ func (g *guard) perm(key string) (*access.Perm, bool) {
 	})
 	p, ok := g.perms[key]
 	return p, ok
+}
+
+// reqs are the requirements a request must meet besides its permission:
+// a fresh enough proof when the route asks for one (A11).
+func reqs(rt handlers.Route, rest ...auth.Requirement) []auth.Requirement {
+	if rt.Within > 0 {
+		rest = append(rest, auth.Within(rt.Within))
+	}
+	return rest
 }
 
 // Prepare verifies that rt's permission, if any, is declared in access.
@@ -68,6 +90,10 @@ func (g *guard) Prepare(rt handlers.Route) error {
 // Check verifies the request's session and permission for rt, returning auth's
 // own refusal error. Public routes fail closed with an error; unknown Auth
 // values panic per interface §12.2.
+//
+// With WithAPIKeys, a request to a permission route of the JSON surface that
+// carries the key header is judged as a key's (A13); a session route never
+// takes one.
 func (g *guard) Check(r *http.Request, rt handlers.Route) error {
 	switch rt.Auth {
 	case handlers.Public:
@@ -76,7 +102,7 @@ func (g *guard) Check(r *http.Request, rt handlers.Route) error {
 		if r == nil {
 			return errors.New("authguard: nil request")
 		}
-		return g.a.Check(r.Context())
+		return g.a.Check(r.Context(), reqs(rt)...)
 	case handlers.Permission:
 		p, ok := g.perm(rt.Permission)
 		if !ok {
@@ -85,7 +111,10 @@ func (g *guard) Check(r *http.Request, rt handlers.Route) error {
 		if r == nil {
 			return errors.New("authguard: nil request")
 		}
-		return g.a.Check(r.Context(), g.ac.Can(p))
+		if g.keys != nil && g.keys.applies(r, rt) {
+			return g.keys.check(r, rt, p, g.ac)
+		}
+		return g.a.Check(r.Context(), reqs(rt, g.ac.Can(p))...)
 	default:
 		panic(fmt.Sprintf("authguard: unknown auth %d", rt.Auth))
 	}
@@ -96,7 +125,10 @@ func (g *guard) Check(r *http.Request, rt handlers.Route) error {
 // Admit returns a nil error in this version because the session is read lazily
 // from the request context and permissions are checked lazily on demand;
 // unexpected errors (other than auth's four refusals) are logged once with
-// slog.Default at warn level and treated as refusals.
+// slog.Default at warn level and treated as refusals. A route with a Within
+// window that the session's last proof is too old for isn't admitted (A11),
+// so ui's actions can hide it or ask for the proof; the route's own Check
+// answers auth.ErrStale.
 func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 	var ctx context.Context
 	var hasSession bool
@@ -106,12 +138,15 @@ func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 	}
 
 	var (
-		mu          sync.Mutex
-		sessChecked bool
-		sessOK      bool
-		permOK      = make(map[string]bool)
-		loggedErr   bool
+		mu        sync.Mutex
+		sessOK    = make(map[time.Duration]bool)
+		permOK    = make(map[string]bool)
+		loggedErr bool
+		keyAdmit  func(handlers.Route) bool
 	)
+	if g.keys != nil && r != nil {
+		keyAdmit = g.keys.admit(r, g.ac, g.perm)
+	}
 
 	checkErr := func(rt handlers.Route, err error) bool {
 		if err == nil {
@@ -134,12 +169,16 @@ func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if !sessChecked {
-				sessChecked = true
-				sessOK = checkErr(rt, g.a.Check(ctx))
+			ok, cached := sessOK[rt.Within]
+			if !cached {
+				ok = checkErr(rt, g.a.Check(ctx, reqs(rt)...))
+				sessOK[rt.Within] = ok
 			}
-			return sessOK
+			return ok
 		case handlers.Permission:
+			if keyAdmit != nil && g.keys.applies(r, rt) {
+				return keyAdmit(rt)
+			}
 			if !hasSession {
 				return false
 			}
@@ -149,11 +188,12 @@ func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if allowed, cached := permOK[rt.Permission]; cached {
+			memo := fmt.Sprintf("%s|%d", rt.Permission, rt.Within)
+			if allowed, cached := permOK[memo]; cached {
 				return allowed
 			}
-			allowed := checkErr(rt, g.a.Check(ctx, g.ac.Can(p)))
-			permOK[rt.Permission] = allowed
+			allowed := checkErr(rt, g.a.Check(ctx, reqs(rt, g.ac.Can(p))...))
+			permOK[memo] = allowed
 			return allowed
 		default:
 			panic(fmt.Sprintf("authguard: unknown auth %d", rt.Auth))
@@ -166,4 +206,15 @@ func isRefusal(err error) bool {
 		errors.Is(err, auth.ErrNotVerified) ||
 		errors.Is(err, auth.ErrStale) ||
 		errors.Is(err, auth.ErrForbidden)
+}
+
+// keyCtx carries the key a request was admitted with.
+type keyCtx struct{}
+
+// KeyFrom returns the API key a request was admitted with (A13): its owner
+// is the one the key acts for. False for a request admitted by a session, or
+// by none.
+func KeyFrom(ctx context.Context) (apikey.Key, bool) {
+	k, ok := ctx.Value(keyCtx{}).(apikey.Key)
+	return k, ok
 }
