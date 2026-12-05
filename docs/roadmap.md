@@ -183,8 +183,8 @@ M3 and M4 are independent and can run side by side.
 |---|----|------|------|-----------|
 | ☑ | W1.1 | `//h:within` and `x-within` (F52, A11): parse, `vet`, language server, `routes/v1` `withinSeconds`, `Route.Within`, the template, `handlerstest` | M | Syntax, schema, golden and generator tests; [ADR 0009](adr/0009-fresh-proof-and-not-yet-links.md) |
 | ☑ | W1.2 | `gen` treats a link to a builder of the package it is about to write as not yet an error (F37, A12) | S | `gen` writes the table with such a link; another type error still stops it |
-| ☐ | W1.3 | `authguard`: `auth.Within` and `WithAPIKeys` (F56, A13) | M | Attack-case tests |
-| ☐ | W1.4 | Release v0.6.0 with `authguard`, `openapi` and `cmd`; the skill | S | Tags checked through the proxy |
+| ☑ | W1.3 | `authguard`: `auth.Within` and `WithAPIKeys` (F56, A13) | M | Attack-case tests (a key on a session route, a revoked key, a stale proof, a wrong-key flood, a store that is down) |
+| ☑ | W1.4 | Release v0.6.0 with `authguard`, `openapi` and `cmd`; the skill | S | Tags checked through the proxy |
 
 ## After v0.1.0 (backlog)
 

@@ -571,7 +571,9 @@ type Guard interface {
 	// an error makes registration panic.
 	Prepare(rt Route) error
 	// Check admits a request to a route that isn't public, or returns the
-	// error to answer with.
+	// error to answer with. (A13) Mount passes it a request it owns and uses
+	// afterwards, so Check may replace *r with a copy whose context carries
+	// what the handler needs (authguard's API key).
 	Check(r *http.Request, rt Route) error
 	// Admit returns a check for many routes, with the request's session
 	// read once (§14). A request without a session, or without a
@@ -657,14 +659,60 @@ package authguard // import "github.com/epistemer/handlers/authguard"
 // (a.Check), permission routes a.Check with ac.Can of the declared
 // permission. Prepare refuses a permission that isn't declared:
 // `authguard: route "<key>": permission "<p>" isn't declared`.
-func New(a *auth.Auth, ac *access.Access) handlers.Guard
+// (A11) A route with a Within window also needs a proof made no longer ago
+// (auth.Within): an older one is auth.ErrStale.
+func New(a *auth.Auth, ac *access.Access, opts ...Option) handlers.Guard
+
+type Option func(*guard)
+
+// (A13) WithAPIKeys makes the guard admit API keys on the JSON surface.
+func WithAPIKeys(keys *apikey.Store, header string, opts ...KeyOption) Option
+
+type KeyOption func(*keyGuard)
+
+func KeyLimit(n int, per time.Duration) KeyOption // wrong keys per client: 10 a minute; n <= 0: no limit
+func KeyClient(f func(*http.Request) string) KeyOption // who a request is: RemoteAddr's host
+func KeyClock(now func() time.Time) KeyOption     // tests
+
+// KeyFrom is the key a request was admitted with, in the handler's context.
+func KeyFrom(ctx context.Context) (apikey.Key, bool)
+
+var (
+	ErrTooManyKeys    // 429: a client sent too many wrong keys
+	ErrKeyUnavailable // 503: the key store or the permissions couldn't answer
+	ErrNeedsPerson    // 403: a key on a route that asks for a fresh proof
+)
 ```
 
 Refusals are auth's errors (`ErrNoSession` 401; `ErrNotVerified`,
 `ErrStale`, `ErrForbidden` 403) and reach the route's error writer.
 
 `Admit` reads the session once (`auth.From`), and checks each distinct
-permission at most once per call with `a.Check(ctx, ac.Can(p))`.
+permission (and window, A11) at most once per call with
+`a.Check(ctx, ac.Can(p), …)`. A route with a window that the session's proof
+is too old for isn't admitted, so ui's actions can hide it or ask for the
+proof; the route's own `Check` answers `auth.ErrStale`.
+
+**API keys (A13).** With `WithAPIKeys`, a request to a *permission* route of
+the *JSON* surface that carries the header (`X-API-Key`) is judged as the
+key's, and no other:
+
+1. `keys.Verify`: a wrong, unknown or revoked key is `apikey.ErrInvalid`
+   (401); a store that can't answer is `ErrKeyUnavailable` (503), which a
+   client retries.
+2. `key.Can(ctx, ac, p)` for the route's permission: the key's scopes name
+   it and its owner holds it now, else `auth.ErrForbidden` (403).
+3. A route with a `Within` window is `ErrNeedsPerson` (403): a person
+   proves, a key can't.
+4. `keys.Used`, after the request is admitted; its failure is logged.
+5. The key is in the handler's context (`KeyFrom`): `Check` replaces `*r`
+   with a copy whose context carries it, which `Mount` allows (§11.2).
+
+A key never reaches a session route or a page: the header is ignored there
+and the route answers as it would a request with no session (`ErrNoSession`,
+401), and a key sent to a public route is ignored. A client that sent
+`KeyLimit` wrong keys within the window is `ErrTooManyKeys` (429) before its
+next key is looked at; the limit counts `ErrInvalid` only.
 
 ### 11.5 `openapi`
 
@@ -993,3 +1041,4 @@ client SDK pipeline; a language server in the Claude Code plugin.
 - **A10** (2026-11-29, v0.5.1, Claude, a clarification found by [review 0011](reviews/0011-a7-build.md)): A8's "rewrites a cookie it couldn't fully read" is withdrawn. It broke N6, which §11.8 states: `Set-Cookie` is written only when delivered messages are removed or messages were added, so that a slow fragment can't write back a stale copy, and on a GET it changed state (neozp D9). What the flash can't read is still dropped, and it leaves the cookie whenever a delivery or an add writes the cookie anyway.
 - **A11** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F52): a route can ask for a fresh proof: `//h:within <duration>` (or `x-within` on the API), carried in `routes/v1` `withinSeconds` and `Route.Within`, checked by `vet` (a window of 1s to 24h in whole seconds; not on a public route). `authguard` turns it into `auth.Within` (A13); `handlerstest.Guard` fakes it with `ProofAge` and `ErrStale`. The design is [ADR 0009](adr/0009-fresh-proof-and-not-yet-links.md). The route's window, not the permission's: routes sharing a permission may differ.
 - **A12** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F37, recurred in every part of I3): `handlers gen` no longer refuses a link to a builder of the package it is about to write, or an import of that package before it exists, which A6 made an error. `gen` writes only the route table, and the builders come after it from the routes generator, so it cannot check the link itself: `vet`, which runs after generation, and the compiler are the check. Every other type error still stops `gen`. Changes A6's refusal; `vet` and the language server keep A6's messages. See ADR 0009.
+- **A13** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F56, auth's A33 and `auth/apikey`): `authguard.New` takes options; `WithAPIKeys(keys, header, …)` admits a key on a permission route of the JSON surface (verify, scope and owner, never a session route, a page or a route with a window), `KeyFrom`, a per-client limit on wrong keys, `ErrTooManyKeys`, `ErrKeyUnavailable`, `ErrNeedsPerson`; `Guard.Check` may replace `*r` (§11.2). `authguard` requires auth v0.5.0 and `auth/apikey` v0.1.0. The window of A11 becomes `auth.Within` in the same module.

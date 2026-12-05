@@ -17,7 +17,20 @@ handlers half of F56. The design is [ADR 0009](docs/adr/0009-fresh-proof-and-not
   the routes template writes it. `handlerstest.Guard` has `ProofAge` and
   `ErrStale` to fake it.
 
+- `authguard` (A11, A13): a route's `Within` becomes `auth.Within`, and
+  `Admit` doesn't admit a stale route. `authguard.WithAPIKeys(keys, header)`
+  admits an `auth/apikey` key on a permission route of the JSON surface, with
+  a per-client limit on wrong keys, `KeyFrom`, and the errors `ErrTooManyKeys`
+  (429), `ErrKeyUnavailable` (503) and `ErrNeedsPerson` (403). A key never
+  reaches a session route, a page, or a route with a window. `authguard`
+  requires auth v0.5.0 and `auth/apikey` v0.1.0.
+- `x-within` on a path or the document is an error (it would be ignored), and
+  `Mount` panics at registration for a window that is negative, over 24h, not
+  whole seconds, or on a public route.
+
 ### Changed
+- `Guard.Check` may replace `*r` with a copy whose context carries what the
+  handler needs (authguard's key); `Mount` owns the request it passes.
 - `handlers gen` no longer refuses a link to a builder of the routes package
   it is about to write, or an import of that package before it exists (A12,
   F37). `gen` writes the table and the builders come after it, so `vet` and

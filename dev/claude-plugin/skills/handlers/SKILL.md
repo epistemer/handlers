@@ -89,6 +89,9 @@ parameter has a source.
     `h:body: "<v>" is not a size: write a positive whole number and B, KiB, MiB or GiB, as 20MiB`,
     `h:body: "<v>" is larger than a body can be`,
     `h:body on a GET route, which has no body`,
+    `h:within: "<v>" is not a window: write a whole number of seconds with a unit, as 5m`,
+    `h:within: "<v>" is outside 1s to 24h`,
+    `h:within on a public route, which has no session to prove`,
     `h:param: write "h:param <name> [from <key>] [label <text>]"`, `h:param: no parameter <name>`,
     `h:<view|search> on a <METHOD> route: only GET pages are searched`,
     `h:entity is retired: write "h:param <name> from <key>" on the parameter`.
@@ -108,7 +111,8 @@ parameter has a source.
     `parameter <name>: type <T> is declared in this package; declare it in another so the generated package can import it`,
     `the package doesn't type-check: <first error>`, or, when the cause is a
     link made before generating, `<pkg>.<Name> doesn't exist yet: generate the route before linking to it`
-    and `<import path> doesn't exist yet: generate the routes before linking to them`.
+    and `<import path> doesn't exist yet: generate the routes before linking to them`
+    (from v0.6.0 `vet` and the language server say so; `gen` doesn't, A12).
   - Duplicates/collisions: `key "<k>" also at <file>:<line>`,
     `<METHOD> <prefix><path> also at <file>:<line>`,
     `<METHOD> <prefix><path> conflicts with <METHOD> <prefix><path> at <file>:<line>`,
@@ -293,6 +297,7 @@ for level, msg := range fl.Messages(ctx) { /* toast(level, msg.T(ctx)) */ }
 
 ```go
 guard := authguard.New(a, ac) // github.com/epistemer/handlers/authguard
+// With API keys (v0.6.0, A13), on the JSON API: authguard.New(a, ac, authguard.WithAPIKeys(keys, "X-API-Key"))
 adminMux := http.NewServeMux()
 adminroutes.Register(adminMux, adminH, guard, handlers.WithErrors(admin.ErrorPage))
 root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
@@ -345,7 +350,9 @@ path parameters is refused in v0.1.
   e.g. `"20MiB"`, not on `GET`; errors: `x-max-body must be a string, as "20MiB"`,
   `x-max-body: "<v>" is not a size: write a positive whole number and B, KiB, MiB or GiB, as 20MiB`,
   `x-max-body: "<v>" is larger than a body can be`,
-  `x-max-body on a GET route, which has no body`).
+  `x-max-body on a GET route, which has no body`), `x-within` (how fresh the
+  proof must be, as `within`'s value, `"5m"`; not on a public operation, and
+  on an operation, never a path or the document: those are errors).
 - **Errors:** `#/components/schemas/Error` must have string `code` and
   `message`, and every `4XX`/`5XX`/`default` JSON response must use it.
 - Run `oapi-codegen` (e.g. via `go:generate`) with `std-http-server: true`,
@@ -447,13 +454,28 @@ link. ui's `ui/palette` does all of this for a command palette.
 - **Upgrading from v0.1.0:** require v0.2.0, run `go tool genx` first (the
   handler package still type-checks against the old string builders), then
   add `.URL()` where the compiler asks.
-- **Write the handler, generate, then link.** Run `go tool genx` (or
-  `handlers gen`) after adding a route and before using its URL builder or
-  its `L10n*`/`Perm*` variables. A package that links to a builder that
-  doesn't exist yet doesn't type-check, so gen refuses it and names the
-  builder (`adminroutes.EventsDelete doesn't exist yet: generate the route
-  before linking to it`): remove the link, generate, link again. No stub
-  tool is needed.
+- **Write the handler and its link, then generate** (v0.6.0, A12). A route
+  and the link to its builder can be one edit and one `go tool genx`:
+  `handlers gen` writes the table and the builders come after it, so a link
+  to a builder the package is about to get isn't an error for `gen`. `handlers
+  vet` (run it after generating, as `make check` does) and the compiler are
+  the check that the links resolve, and `vet` names a missing builder
+  (`adminroutes.EventsDelete doesn't exist yet: generate the route before
+  linking to it`). Any other type error still stops `gen`.
+- **A dangerous route asks for a fresh proof with `//h:within 5m`** (v0.6.0,
+  A11; `x-within: 5m` on the API). The guard turns it into `auth.Within`: an
+  older proof is `auth.ErrStale` (403) and `Admit` doesn't admit the route,
+  so ui's actions hide it. The app's error page redirects `ErrStale` to its
+  step-up as it does `ErrNoSession`. The window is the route's, not the
+  permission's. A key can't satisfy a window (`authguard.ErrNeedsPerson`).
+- **API keys** (v0.6.0, A13): `authguard.WithAPIKeys(keys, "X-API-Key")`,
+  `keys` an `auth/apikey` store. A request to a permission route of the
+  JSON surface with the header is judged as the key's (scope and the owner's
+  permission), 401 for a wrong or revoked key, 403 without scope, 429 after
+  ten wrong keys from one client (`authguard.KeyLimit`, `KeyClient` behind a
+  proxy), 503 when the store is down; the handler reads
+  `authguard.KeyFrom(r.Context())`. A key never reaches a session route or a
+  page. `handlerstest.Guard` has `ProofAge` and `ErrStale` to test a window.
 - **A second surface in one app** (Confab's speaker portal, findings F48):
   a second routes package (`-prefix /portal`, its own handler type and
   `genx.yaml` producer, its own `Register` on its own mux behind the same
