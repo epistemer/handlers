@@ -171,8 +171,14 @@ func (h *H) Category(w http.ResponseWriter, r *http.Request, id int64) error {
 | `search` | none, or `true`; (A9) GET routes only | off |
 | `entity` | another route's key, in the same package, not its own. (A9) Retired: an error naming `//h:param <name> from <key>` | none |
 | `body` | `^[1-9][0-9]*(B\|KiB\|MiB\|GiB)$`: a positive whole number and a unit, no space, units as written (`512KiB`, `20MiB`); the bytes it names fit in an `int64` | the registration's `WithMaxBody` |
+| `within` | (A11) `^[1-9][0-9]*(s\|m\|h)…`: a Go duration that is a whole number of seconds, 1s to 24h (`5m`, `90s`); not on `auth public` | none: any proof the session has |
 | `param` | `<name> label <text>`, `<name>` a parameter of the handler; once per parameter. (A9) `<name> [from <key>] [label <text>]`, at least one of the two: `from` names the parameter's source, a GET route of the same package without parameters ([ADR 0008](adr/0008-param-sources.md)) | the parameter's name made readable; no source |
 
+- (A11) `within` is how recently the user must have proved who they are
+  for this route, as `auth.Within(d)`. It is the route's, not the
+  permission's: routes sharing a permission may differ. A proof older than
+  the window is `auth.ErrStale`, and the app's error page sends the person
+  to its step-up, as it does for `ErrNoSession`.
 - `unverified` declares the route's permission at `auth.Unverified`.
 - `perm` is only for routes whose `auth` is the default or `unverified`.
 - (A7) `perm`'s value is `<key> from <package>` when the word after the
@@ -205,10 +211,14 @@ for word, except the part a message quotes from Go (`ServeMux`'s reason, a
 type error), which tests match by its fixed prefix. A run with an error writes nothing; warnings don't stop it unless
 `-strict` is given.
 
-A handler package is written, generated, then linked: write the handler,
-run `handlers gen` (or `genx`), then use its builder. A package that links
-to a builder before it exists doesn't type-check, and the two A6 rows below
-say which builder is missing. Of the type errors, the first of these two
+A handler package is written, generated, then linked. (A12) `handlers gen`
+writes the route table and the routes generator writes the builders after
+it, so a link to a builder of the package gen is about to write, or an import
+of that package before it exists, is not yet an error for `gen`: write the
+handler and its link in one edit, run `gen` (or `genx`). `handlers vet`,
+which runs after generation, and the compiler are the checks that the links
+resolve, and `vet` says which builder is missing with the two A6 rows below.
+Every other type error still stops `gen`. Of the type errors, the first of these two
 kinds is reported; otherwise the first error, as `doesn't type-check`.
 
 ### 5.2 Errors
@@ -227,6 +237,7 @@ kinds is reported; otherwise the first error, as `doesn't type-check`.
 | (A9) `view`, `search` on a route that isn't GET | `h:<name> on a <METHOD> route: only GET pages are searched` |
 | `path` | `h:path: "<v>" must start with "/"` · `h:path: "<v>" must not end with "/"` · `h:path: "<v>": <ServeMux's reason>` |
 | `body` | `h:body: "<v>" is not a size: write a positive whole number and B, KiB, MiB or GiB, as 20MiB` · `h:body: "<v>" is larger than a body can be` · `h:body on a GET route, which has no body` |
+| (A11) `within` | `h:within: "<v>" is not a window: write a whole number of seconds with a unit, as 5m` · `h:within: "<v>" is outside 1s to 24h` · `h:within on a public route, which has no session to prove` |
 | `param` | `h:param: write "h:param <name> label <text>"` · `h:param: no parameter <name>`. (A9) the first becomes `h:param: write "h:param <name> [from <key>] [label <text>]"`; `from`'s diagnostics are in ADR 0008 §7 |
 | `perm` with `public` or `session` | `h:perm needs a permission route, not auth <auth>` |
 | Routes sharing a permission disagree on `unverified` | `permission "<k>": <key a> is unverified and <key b> isn't` |
@@ -255,8 +266,8 @@ kinds is reported; otherwise the first error, as `doesn't type-check`.
 | Two keys, one Go name | `keys "<a>" and "<b>" both give the Go name <Name>` |
 | A reserved or taken Go name | `<Name> is a name the generated package declares` · `<Name> is also the label variable of <key>` · `<Name> is also the variable of permission <key>` |
 | The package doesn't type-check | `the package doesn't type-check: <first error>` |
-| The package links to a builder its routes package doesn't have yet (A6) | `<pkg>.<Name> doesn't exist yet: generate the route before linking to it`, at the use; `<pkg>` as the file imports it |
-| The package imports its routes package before it exists (A6, `gen` only) | `<import path> doesn't exist yet: generate the routes before linking to them`, at the import |
+| The package links to a builder its routes package doesn't have yet (A6; (A12) reported by `vet`, not by `gen`) | `<pkg>.<Name> doesn't exist yet: generate the route before linking to it`, at the use; `<pkg>` as the file imports it |
+| The package imports its routes package before it exists (A6; (A12) `vet` and the language server, no longer `gen`) | `<import path> doesn't exist yet: generate the routes before linking to them`, at the import |
 
 ### 5.3 Warnings
 
@@ -358,6 +369,7 @@ are resolved before any check. `openapi -check` fails as `gen -check` does.
 | `x-permission` | operation | The permission's whole key; default the route key. (A7) As `perm`'s value (§4.2): `<key>`, `<key> <text>`, or `<key> from <package>` |
 | `x-auth: session` | operation | A signed-in session without a permission |
 | `x-label` | operation, path parameter | The label text; default the operation's `summary`, else the `operationId` made readable; a parameter's name made readable |
+| `x-within` | operation | (A11) As `within`'s value (`5m`): how fresh the proof must be; not on a public operation |
 | `x-max-body` | operation | The route's own body limit, a string with `body`'s syntax (`20MiB`); replaces `WithMaxBody` |
 
 `x-go-type` and `x-go-type-import` are oapi-codegen's and pass through,
@@ -397,6 +409,7 @@ Go names, resolved by the producer:
 | Permission `from` | (A7) Optional: the name of the routes package that declares it, never the file's own. An entry with `from` has `key` and `level` (the taking routes'), and no `var` or `text` |
 | Parameter `from` | (A9) Optional: the key of a GET route of the same file without parameters, never the parameter's own route. A route's `entity` is no longer written |
 | `maxBody` | Optional integer of bytes (at least 1, absent on a `GET` route), from `//h:body` or `x-max-body` |
+| `withinSeconds` | (A11) Optional integer from 1 to 86400 (not on a public route), from `//h:within` or `x-within` |
 | `source` | The handler package's directory, or the spec's path, relative to the module root |
 
 ## 9. Generators
@@ -511,6 +524,7 @@ type Route struct {
 	Searchable bool
 	Entity     string    // a route key, or "". (A9) Removed
 	MaxBody    int64     // bytes; 0: the registration's limit
+	Within     time.Duration // (A11) how recent the proof must be, auth.Within; 0: any
 	Operation  string    // the operationId on the JSON surface
 	Params     []Param
 }
@@ -688,15 +702,18 @@ package handlerstest // import "github.com/epistemer/handlers/handlerstest"
 
 // Guard is a fake: a session when Session is true, and the permissions in
 // Granted. Prepare accepts every route; Check refuses with ErrNoSession or
-// ErrForbidden.
+// ErrForbidden, and (A11) ErrStale on a route whose Within is shorter than
+// ProofAge.
 type Guard struct {
-	Session bool
-	Granted map[string]bool
+	Session  bool
+	Granted  map[string]bool
+	ProofAge time.Duration // (A11) how long ago the last proof was
 }
 
 var (
 	ErrNoSession = errors.Key("errors.handlerstest.no_session", "no session", errors.Unauthenticated)
 	ErrForbidden = errors.Key("errors.handlerstest.forbidden", "forbidden", errors.Forbidden)
+	ErrStale     = errors.Key("errors.handlerstest.stale", "the last proof is too old", errors.Forbidden) // (A11)
 )
 
 // AssertPublic fails t unless the public routes of routes are exactly keys.
@@ -974,3 +991,5 @@ client SDK pipeline; a language server in the Claude Code plugin.
 - **A8** (2026-11-24, v0.4.0, Claude, clarifications found while building A7): recovery puts the headers back as they were before the route ran, rather than clearing them (§12.1); `h:perm: write "h:perm <key> from <package>"` quotes the actual key; `ErrorPage`'s fallback is plain text as `WriteText` writes it; the flash holds a status set before an unsniffed body and decides on the first non-empty write, ignores empty writes, rewrites a cookie it couldn't fully read, drops a message too large on its own before older ones, and yields messages that aren't keys; `vet` takes a vetted package's routes package name from its committed routes file, else `<package>routes`.
 - **A9** (2026-11-28, for v0.5.0, locked by epistemer with the defaults of P1–P3, P9, P11 and A9.1–A9.4; neozp H5 and ADR 0002, Confab's F13): a parameter's source, `//h:param <name> from <key>`, replacing `//h:entity`; `Param.Kind`, `Bits`, `From` and `Canon`; `Table.Link` from values; `Hit.Link`; `search` and `view` on GET only. [ADR 0008](adr/0008-param-sources.md), questions P1–P3, P9, P11 and A9.1–A9.4.
 - **A10** (2026-11-29, v0.5.1, Claude, a clarification found by [review 0011](reviews/0011-a7-build.md)): A8's "rewrites a cookie it couldn't fully read" is withdrawn. It broke N6, which §11.8 states: `Set-Cookie` is written only when delivered messages are removed or messages were added, so that a slow fragment can't write back a stale copy, and on a GET it changed state (neozp D9). What the flash can't read is still dropped, and it leaves the cookie whenever a delivery or an add writes the cookie anyway.
+- **A11** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F52): a route can ask for a fresh proof: `//h:within <duration>` (or `x-within` on the API), carried in `routes/v1` `withinSeconds` and `Route.Within`, checked by `vet` (a window of 1s to 24h in whole seconds; not on a public route). `authguard` turns it into `auth.Within` (A13); `handlerstest.Guard` fakes it with `ProofAge` and `ErrStale`. The design is [ADR 0009](adr/0009-fresh-proof-and-not-yet-links.md). The route's window, not the permission's: routes sharing a permission may differ.
+- **A12** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F37, recurred in every part of I3): `handlers gen` no longer refuses a link to a builder of the package it is about to write, or an import of that package before it exists, which A6 made an error. `gen` writes only the route table, and the builders come after it from the routes generator, so it cannot check the link itself: `vet`, which runs after generation, and the compiler are the check. Every other type error still stops `gen`. Changes A6's refusal; `vet` and the language server keep A6's messages. See ADR 0009.

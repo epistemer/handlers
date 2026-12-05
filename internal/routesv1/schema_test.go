@@ -89,6 +89,7 @@ func checkKeywords(t *testing.T, s map[string]any, at string) {
 		"items":       true,
 		"minLength":   true,
 		"minimum":     true,
+		"maximum":     true,
 		"pattern":     true,
 		"enum":        true,
 		"if":          true,
@@ -186,6 +187,9 @@ func validate(s map[string]any, v any, at string) []string {
 		}
 		if min, ok := s["minimum"].(float64); ok && f < min {
 			bad("below minimum")
+		}
+		if max, ok := s["maximum"].(float64); ok && f > max {
+			bad("above maximum")
 		}
 	case "object":
 		obj, ok := v.(map[string]any)

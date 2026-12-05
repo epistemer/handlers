@@ -482,6 +482,17 @@ func checkRoute(
 		}
 	}
 
+	// withinSeconds: optional integer from 1 to 86400, absent when auth is public (A11)
+	if raw, ok := r["withinSeconds"]; ok {
+		if a, _ := r["auth"].(string); a == "public" {
+			add(loc+".withinSeconds", "must be absent when auth is public")
+		} else if f, ok := raw.(float64); !ok || math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+			add(loc+".withinSeconds", "must be an integer")
+		} else if f < 1 || f > 86400 {
+			add(loc+".withinSeconds", "must be between 1 and 86400")
+		}
+	}
+
 	// operation: optional non-empty string; required when surface is json, absent when html
 	if raw, ok := r["operation"]; ok {
 		if surface == "html" {

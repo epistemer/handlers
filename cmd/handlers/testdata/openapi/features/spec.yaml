@@ -45,6 +45,7 @@ paths:
       x-route-key: items.remove
       x-permission: items.read
       x-max-body: 512KiB
+      x-within: 10m
       parameters:
         - name: flag
           in: path
