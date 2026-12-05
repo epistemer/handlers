@@ -1,0 +1,6 @@
+handlers.go:11:1: h:within: "5x" is not a window: write a whole number of seconds with a unit, as 5m
+handlers.go:18:1: h:within: "0s" is outside 1s to 24h
+handlers.go:25:1: h:within: "25h" is outside 1s to 24h
+handlers.go:32:1: h:within: "1500ms" is not a window: write a whole number of seconds with a unit, as 5m
+handlers.go:40:1: h:within on a public route, which has no session to prove
+handlers.go:48:1: h:within given twice

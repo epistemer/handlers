@@ -34,7 +34,8 @@ Route: required key, method, pattern, name, var, text, auth, view, search, param
 - `permission`: required and non-empty when auth is permission; must be absent when auth is
   public or session.
 - `view`, `search`: booleans. `entity`: optional non-empty string; (A9) no longer written, and generators ignore it. `maxBody`: optional
-  integer, at least 1; must be absent when method is GET. `operation`: optional
+  integer, at least 1; must be absent when method is GET. `withinSeconds` (A11): optional integer from 1 to 86400, absent
+  when auth is public. `operation`: optional
   non-empty string; required when surface is json, absent when html.
 - `params`: array, in signature order. Each param requires name, go, var, type, import,
   parse, kind, label: `name` and `go` Go identifiers; `var` a Go identifier starting with

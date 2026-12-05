@@ -73,6 +73,7 @@
       "view": false,
       "search": false,
       "maxBody": 20971520,
+      "withinSeconds": 300,
       "params": [
         {
           "name": "id",

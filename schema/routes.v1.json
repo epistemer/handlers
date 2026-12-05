@@ -37,6 +37,7 @@
           "search": {"type": "boolean"},
           "entity": {"type": "string"},
           "maxBody": {"type": "integer", "minimum": 1},
+          "withinSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
           "operation": {"type": "string", "minLength": 1},
           "params": {
             "type": "array",

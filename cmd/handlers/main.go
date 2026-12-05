@@ -273,7 +273,7 @@ func firstPackageClause(files map[string][]byte) string {
 	return ""
 }
 
-func analyzePackageDir(dir, out, routesPkg string, extCounts map[string]int) (*directive.Package, []directive.Diagnostic, error) {
+func analyzePackageDir(dir, out, routesPkg string, extCounts map[string]int, typeOpts ...directive.TypesOption) (*directive.Package, []directive.Diagnostic, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, nil, err
@@ -320,7 +320,7 @@ func analyzePackageDir(dir, out, routesPkg string, extCounts map[string]int) (*d
 	}
 	pkg, diags := directive.Syntax(files, opts...)
 	if len(pkg.Routes) > 0 {
-		tDiags, err := directive.Types(context.Background(), dir, pkg, out)
+		tDiags, err := directive.Types(context.Background(), dir, pkg, out, typeOpts...)
 		if err != nil {
 			return nil, nil, err
 		}

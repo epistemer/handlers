@@ -1,0 +1,27 @@
+{
+  "domain": "routes/v1",
+  "package": {
+    "dir": "internal/shop/shoproutes",
+    "name": "shoproutes"
+  },
+  "permissions": [],
+  "prefix": "/shop",
+  "producer": "handlers",
+  "routes": [
+    {
+      "auth": "session",
+      "key": "orders.cancel",
+      "method": "POST",
+      "name": "OrderCancel",
+      "params": [],
+      "pattern": "/orders/cancel",
+      "search": false,
+      "text": "Cancel order",
+      "var": "L10nOrderCancel",
+      "view": false,
+      "withinSeconds": 0
+    }
+  ],
+  "source": "internal/shop",
+  "surface": "html"
+}

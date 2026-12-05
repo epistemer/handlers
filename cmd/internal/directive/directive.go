@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -63,6 +64,7 @@ type Route struct {
 	PermFrom     string // "" when not given
 	View, Search bool
 	MaxBody      int64          // bytes; 0 when not given
+	Within       time.Duration  // h:within (A11); 0 when not given
 	Params       []Param        // signature order, after w and r
 	Pos          token.Position // the func keyword
 }
@@ -111,6 +113,24 @@ func ParseBodySize(s, prefix string) (int64, string) {
 		n = n*10 + d
 	}
 	return n << shift, ""
+}
+
+// MaxWithin is the longest window h:within takes.
+const MaxWithin = 24 * time.Hour
+
+// ParseWithin parses the value of h:within or x-within (A11): a duration in
+// Go's syntax that is a whole number of seconds, from one second to 24 hours.
+// If valid, it returns the duration and "". Otherwise it returns 0 and the
+// diagnostic message prefixed with prefix (e.g. "h:within" or "x-within").
+func ParseWithin(s, prefix string) (time.Duration, string) {
+	d, err := time.ParseDuration(s)
+	if err != nil || d%time.Second != 0 {
+		return 0, fmt.Sprintf(`%s: %q is not a window: write a whole number of seconds with a unit, as 5m`, prefix, s)
+	}
+	if d < time.Second || d > MaxWithin {
+		return 0, fmt.Sprintf(`%s: %q is outside 1s to 24h`, prefix, s)
+	}
+	return d, ""
 }
 
 // PermValue holds the parsed parts of a perm or x-permission directive.

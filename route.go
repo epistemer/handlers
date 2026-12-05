@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/epistemer/i18n"
 )
@@ -68,8 +69,9 @@ type Route struct {
 	Label      i18n.TKer // route.<key>
 	View       bool
 	Searchable bool
-	MaxBody    int64  // bytes; 0: the registration's limit
-	Operation  string // the operationId on the JSON surface
+	MaxBody    int64         // bytes; 0: the registration's limit
+	Within     time.Duration // A11: how fresh the proof must be (auth.Within); 0: any
+	Operation  string        // the operationId on the JSON surface
 	Params     []Param
 }
 

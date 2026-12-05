@@ -50,9 +50,13 @@ func buildTextUnmarshaler() *types.Interface {
 // Types type-checks the package in dir with go/packages and checks parameter types (§4.2).
 // It returns only the diagnostics that need type information. Cancelling ctx
 // stops the go command it runs.
-func Types(ctx context.Context, dir string, pkg *Package, out string) ([]Diagnostic, error) {
+func Types(ctx context.Context, dir string, pkg *Package, out string, opts ...TypesOption) ([]Diagnostic, error) {
 	if pkg == nil || len(pkg.Routes) == 0 {
 		return nil, nil
+	}
+	var o typesOptions
+	for _, opt := range opts {
+		opt(&o)
 	}
 
 	cfg := &packages.Config{
@@ -70,6 +74,17 @@ func Types(ctx context.Context, dir string, pkg *Package, out string) ([]Diagnos
 		return nil, fmt.Errorf("no package found in %s", dir)
 	}
 	lpkg := lpkgs[0]
+
+	if len(lpkg.Errors) > 0 && o.notYet {
+		// A12 (F37): gen writes the route table, and the builders the package
+		// links to are written after it (by the routes generator), so an
+		// undefined name of the routes package isn't an error yet. Any other
+		// error still is; vet, which runs after generation, is the check that
+		// the links resolve.
+		if _, rest := splitRouteErrors(lpkg, dir, out); len(rest) < len(lpkg.Errors) {
+			lpkg.Errors = rest
+		}
+	}
 
 	if len(lpkg.Errors) > 0 {
 		if diag, ok := findRouteDiagnostic(lpkg, dir, out); ok {
@@ -318,6 +333,38 @@ func parsePackageErrorPos(posStr, fallbackDir string) token.Position {
 	}
 	pos.Filename = posStr
 	return pos
+}
+
+// TypesOption configures Types.
+type TypesOption func(*typesOptions)
+
+type typesOptions struct{ notYet bool }
+
+// NotYet makes Types treat the errors A6 names, a name of the generated routes
+// package or the import of that package before it exists, as not yet an
+// error (F37, A12): the caller is gen, and the generated builders come after
+// its table. Every other error is reported as before.
+func NotYet() TypesOption { return func(o *typesOptions) { o.notYet = true } }
+
+// splitRouteErrors splits lpkg's errors into those A6 reports as a missing
+// builder or routes package, and the rest.
+func splitRouteErrors(lpkg *packages.Package, dir, out string) (notYet, rest []packages.Error) {
+	// go list reports each error twice, once with a position and once as
+	// text with a position relative to dir; classify both against an
+	// absolute dir.
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	for _, e := range lpkg.Errors {
+		one := *lpkg
+		one.Errors = []packages.Error{e}
+		if _, ok := findRouteDiagnostic(&one, dir, out); ok {
+			notYet = append(notYet, e)
+		} else {
+			rest = append(rest, e)
+		}
+	}
+	return notYet, rest
 }
 
 func findRouteDiagnostic(lpkg *packages.Package, dir, out string) (Diagnostic, bool) {

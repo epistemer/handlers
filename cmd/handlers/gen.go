@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/epistemer/handlers/cmd/internal/directive"
@@ -46,6 +47,7 @@ type routeDoc struct {
 	Params     []paramDoc `json:"params"`
 	Permission string     `json:"permission,omitempty"`
 	MaxBody    int64      `json:"maxBody,omitempty"`
+	Within     int64      `json:"withinSeconds,omitempty"`
 	Operation  string     `json:"operation,omitempty"`
 }
 
@@ -263,7 +265,7 @@ func runGen(args []string, stdout, stderr io.Writer) int {
 	}
 
 	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel, cfg.pkgName)
-	pkg, diags, err := analyzePackageDir(pkgDir, cfg.absOutDir, cfg.pkgName, extCounts)
+	pkg, diags, err := analyzePackageDir(pkgDir, cfg.absOutDir, cfg.pkgName, extCounts, directive.NotYet())
 	if err != nil {
 		fmt.Fprintf(stderr, "handlers gen: %v\n", err)
 		return 1
@@ -406,6 +408,7 @@ func buildRoutesDoc(pkg *directive.Package, sourceRel, pkgName, outRel, prefix s
 			Params:     params,
 			Permission: permKey,
 			MaxBody:    r.MaxBody,
+			Within:     int64(r.Within / time.Second),
 		})
 	}
 

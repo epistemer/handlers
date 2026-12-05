@@ -5,6 +5,7 @@ package shoproutes
 import (
 	http "net/http"
 	strconv "strconv"
+	time "time"
 
 	ids "example.com/shop/ids"
 	shop "example.com/shop/internal/shop"
@@ -65,6 +66,7 @@ var Routes = []handlers.Route{
 		View:       false,
 		Searchable: false,
 		MaxBody:    20971520,
+		Within:     300 * time.Second,
 		Params: []handlers.Param{
 			{Name: "id", Rest: false, Label: L10nOrderCancelId, Kind: handlers.KindInt, Bits: 64},
 		},

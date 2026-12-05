@@ -95,6 +95,7 @@ generators:
               view: $r.view,
               search: $r.search,
               max_body: ($r.maxBody // 0),
+              within_seconds: ($r.withinSeconds // 0),
               operation: ($r.operation // ""),
               params: $params,
               url_parts: ($r.pattern | url_parts($params))
@@ -105,6 +106,7 @@ generators:
           prefix: $doc.prefix,
           is_json: ($doc.surface == "json"),
           surface_const: ($doc.surface | surface_const),
+          has_time: ([ $doc.routes[] | select((.withinSeconds // 0) > 0) ] | length) > 0,
           has_strconv: ([ $doc.routes[].params[] | select(.parse == "bool" or (.parse | startswith("int")) or (.parse | startswith("uint"))) ] | length) > 0,
           imports: ([ $doc.routes[].params[] | select(.import != "") | {alias: .alias, path: .import} ] | unique_by(.path) | sort_by(.path)),
           routes: $routes

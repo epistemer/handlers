@@ -79,7 +79,8 @@
         }
       ],
       "permission": "categories.manage",
-      "maxBody": 20971520
+      "maxBody": 20971520,
+      "withinSeconds": 300
     },
     {
       "key": "session.me",

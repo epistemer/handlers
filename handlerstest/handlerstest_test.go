@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/epistemer/errors"
 	"github.com/epistemer/handlers"
@@ -172,4 +173,33 @@ func TestAssertPublic(t *testing.T) {
 			handlerstest.AssertPublic(&recordingTB{TB: t}, []handlers.Route{{Key: "x", Auth: handlers.Auth(99)}})
 		})
 	})
+}
+
+// A11: a route with a Within window refuses a proof older than it, as
+// authguard does with auth.handlerstest.ErrStale.
+func TestGuardWithin(t *testing.T) {
+	rt := handlers.Route{Key: "danger", Auth: handlers.Permission, Permission: "danger", Within: 5 * time.Minute}
+	plain := handlers.Route{Key: "plain", Auth: handlers.Permission, Permission: "danger"}
+	g := handlerstest.Guard{Session: true, Granted: map[string]bool{"danger": true}, ProofAge: time.Minute}
+	if err := g.Check(nil, rt); err != nil {
+		t.Fatalf("a fresh proof: %v", err)
+	}
+	g.ProofAge = 10 * time.Minute
+	if err := g.Check(nil, rt); !errors.Is(err, handlerstest.ErrStale) {
+		t.Fatalf("a stale proof = %v, want handlerstest.ErrStale", err)
+	}
+	if got := errors.KindOf(handlerstest.ErrStale); got != errors.Forbidden {
+		t.Errorf("handlerstest.ErrStale kind = %v, want forbidden", got)
+	}
+	if err := g.Check(nil, plain); err != nil {
+		t.Fatalf("a route without a window asks no freshness: %v", err)
+	}
+	admit, err := g.Admit(nil)
+	if err != nil || admit(rt) || !admit(plain) {
+		t.Fatalf("Admit = (%v, %v), want the windowed route refused", admit(rt), err)
+	}
+	g.Session = false
+	if err := g.Check(nil, rt); !errors.Is(err, handlerstest.ErrNoSession) {
+		t.Fatalf("no session = %v, want handlerstest.ErrNoSession first", err)
+	}
 }
