@@ -203,3 +203,20 @@ func TestGuardWithin(t *testing.T) {
 		t.Fatalf("no session = %v, want handlerstest.ErrNoSession first", err)
 	}
 }
+
+// A11: the fake refuses, at Prepare, a window no real guard would judge.
+func TestGuardPrepareRefusesAnInvalidWithin(t *testing.T) {
+	g := handlerstest.Guard{Session: true}
+	for name, rt := range map[string]handlers.Route{
+		"negative":  {Key: "k", Auth: handlers.Session, Within: -time.Second},
+		"too long":  {Key: "k", Auth: handlers.Session, Within: 25 * time.Hour},
+		"on public": {Key: "k", Auth: handlers.Public, Within: time.Minute},
+	} {
+		if err := g.Prepare(rt); err == nil {
+			t.Errorf("%s: Prepare accepted %+v", name, rt)
+		}
+	}
+	if err := g.Prepare(handlers.Route{Key: "k", Auth: handlers.Session, Within: time.Minute}); err != nil {
+		t.Errorf("a valid window: %v", err)
+	}
+}

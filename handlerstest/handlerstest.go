@@ -37,6 +37,9 @@ var (
 
 // Prepare accepts every route with a known Auth value.
 func (g Guard) Prepare(rt handlers.Route) error {
+	if rt.Within < 0 || rt.Within > 24*time.Hour || (rt.Within != 0 && rt.Auth == handlers.Public) {
+		return fmt.Errorf("handlerstest: route %q: invalid Within %v", rt.Key, rt.Within)
+	}
 	switch rt.Auth {
 	case handlers.Public, handlers.Session, handlers.Permission:
 		return nil

@@ -167,6 +167,8 @@ func TestOpenAPI72Rows(t *testing.T) {
 		{"x_within_public.yaml", `GET /orders: x-within on a public operation, which has no session to prove`},
 		{"x_within_non_string.yaml", `GET /orders: x-within must be a string, as "5m"`},
 		{"x_within_bad_syntax.yaml", `GET /orders: x-within: "soon" is not a window: write a whole number of seconds with a unit, as 5m`},
+		{"x_within_on_path.yaml", `/orders: x-within on a path: put it on each operation`},
+		{"x_within_on_document.yaml", `openapi: x-within on the document: put it on each operation`},
 		{"x_within_too_long.yaml", `GET /orders: x-within: "48h" is outside 1s to 24h`},
 	}
 

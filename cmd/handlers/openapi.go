@@ -162,11 +162,19 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 
 	var ops []*openAPIOpInfo
 
+	// x-within belongs on an operation. On the document or a path it would
+	// be ignored, and an ignored freshness requirement is a silent downgrade.
+	if _, ok := spec.Extensions["x-within"]; ok {
+		addErr("openapi", "x-within on the document: put it on each operation")
+	}
 	if spec.Paths != nil {
 		for _, pathStr := range spec.Paths.Keys() {
 			pathItem := spec.Paths.Value(pathStr)
 			if pathItem == nil {
 				continue
+			}
+			if _, ok := pathItem.Extensions["x-within"]; ok {
+				addErr(pathStr, "x-within on a path: put it on each operation")
 			}
 			for _, entry := range orderedOperations(pathItem) {
 				method := entry.method

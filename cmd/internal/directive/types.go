@@ -136,6 +136,15 @@ func Types(ctx context.Context, dir string, pkg *Package, out string, opts ...Ty
 			pt := sigParams.At(2 + i).Type()
 			typeName := types.TypeString(pt, types.RelativeTo(lpkg.Types))
 
+			if b, ok := pt.(*types.Basic); ok && b.Kind() == types.Invalid {
+				diags = append(diags, Diagnostic{
+					Pos:      p.Pos,
+					Severity: Error,
+					Message:  fmt.Sprintf("parameter %s: its type can't be resolved", p.Name),
+				})
+				continue
+			}
+
 			if isDeclaredInPackage(pt, lpkg.Types) {
 				diags = append(diags, Diagnostic{
 					Pos:      p.Pos,
@@ -356,15 +365,39 @@ func splitRouteErrors(lpkg *packages.Package, dir, out string) (notYet, rest []p
 		dir = abs
 	}
 	for _, e := range lpkg.Errors {
-		one := *lpkg
-		one.Errors = []packages.Error{e}
-		if _, ok := findRouteDiagnostic(&one, dir, out); ok {
+		if routeOnly(lpkg, e, dir, out) {
 			notYet = append(notYet, e)
 		} else {
 			rest = append(rest, e)
 		}
 	}
 	return notYet, rest
+}
+
+// routeOnly reports whether e is entirely about a link A6 names. An error
+// without a position is the compiler's text for several errors; it counts
+// only when each of its lines does, so a real error bundled with a missing
+// builder isn't passed over with it.
+func routeOnly(lpkg *packages.Package, e packages.Error, dir, out string) bool {
+	one := *lpkg
+	if e.Pos != "" || !strings.Contains(strings.TrimSpace(e.Msg), "\n") {
+		one.Errors = []packages.Error{e}
+		_, ok := findRouteDiagnostic(&one, dir, out)
+		return ok
+	}
+	lines := 0
+	for line := range strings.SplitSeq(e.Msg, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasSuffix(line, "too many errors") {
+			continue
+		}
+		lines++
+		one.Errors = []packages.Error{{Msg: line}}
+		if _, ok := findRouteDiagnostic(&one, dir, out); !ok {
+			return false
+		}
+	}
+	return lines > 0
 }
 
 func findRouteDiagnostic(lpkg *packages.Package, dir, out string) (Diagnostic, bool) {
