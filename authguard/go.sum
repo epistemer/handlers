@@ -1,7 +1,5 @@
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
-github.com/epistemer/auth v0.3.0 h1:+QL/tz3WjiTrntKA0NpX3t6K8WaVxuuYhfcwdFtLPqw=
-github.com/epistemer/auth v0.3.0/go.mod h1:W9dV5keiJFLMuXps/1ulsZuiC1A1hVpbjoCfuManCvY=
 github.com/epistemer/auth v0.5.0 h1:5hBwsKgbbmh03A8BsVh3oIGcPyW3CdxpqXzwO5espas=
 github.com/epistemer/auth v0.5.0/go.mod h1:W9dV5keiJFLMuXps/1ulsZuiC1A1hVpbjoCfuManCvY=
 github.com/epistemer/auth/apikey v0.1.0 h1:L8spQJeK9Xv609i5sJpsVL/5XTx0uCkDSgbT6fYISWs=
@@ -12,8 +10,8 @@ github.com/epistemer/errors v0.1.0 h1:i+y3tko4m+WPdVQPCOY+d0103wu0PNWO6owAONR6SO
 github.com/epistemer/errors v0.1.0/go.mod h1:V7Tjdt8m6dN48qfFFeAks21lgphuTh3woJCbRAshLiI=
 github.com/epistemer/genx v0.2.0 h1:NWMghvIaN9H13uPirfq9ehSzb3ESnq9/HyCsKNL6Ub0=
 github.com/epistemer/genx v0.2.0/go.mod h1:sdoRMzVTB78zpaxh/YfMeopfOUTlXMpncx5RyIZi0Bg=
-github.com/epistemer/handlers v0.5.2 h1:80bzC1I6Y0qLRBGiuk3zgLm4DdaYnYVjlF+rYxni77w=
-github.com/epistemer/handlers v0.5.2/go.mod h1:QSmMauttLN0zeOojum0AEcM5bXR474b27f2F4tG4MRg=
+github.com/epistemer/handlers v0.6.0 h1:P2yXewwsIbhsCiaqPnAT91UP1xtKASzeN35W2x2mEGE=
+github.com/epistemer/handlers v0.6.0/go.mod h1:QSmMauttLN0zeOojum0AEcM5bXR474b27f2F4tG4MRg=
 github.com/epistemer/i18n v0.3.1 h1:/Q+L4Yl8VRxutEhPrDE66Kj5DA/vftSo4BAUbFtUAP8=
 github.com/epistemer/i18n v0.3.1/go.mod h1:vd7+xIQSNyUiWTEAirccNZXTJ5IWyWpBWcaO2texdlM=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=

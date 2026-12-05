@@ -14,8 +14,10 @@ github.com/dlclark/regexp2 v1.11.4/go.mod h1:DHkYz0B9wPfa6wondMfaivmHpzrQ3v9q8cn
 github.com/dprotaso/go-yit v0.0.0-20191028211022-135eb7262960/go.mod h1:9HQzr9D/0PGwMEbC3d5AB7oi67+h4TsQqItC1GVYG58=
 github.com/dprotaso/go-yit v0.0.0-20220510233725-9ba8df137936 h1:PRxIJD8XjimM5aTknUK9w6DHLDox2r2M3DI4i2pnd3w=
 github.com/dprotaso/go-yit v0.0.0-20220510233725-9ba8df137936/go.mod h1:ttYvX5qlB+mlV1okblJqcSMtR4c52UKxDiX9GRBS8+Q=
-github.com/epistemer/auth v0.3.0 h1:+QL/tz3WjiTrntKA0NpX3t6K8WaVxuuYhfcwdFtLPqw=
-github.com/epistemer/auth v0.3.0/go.mod h1:W9dV5keiJFLMuXps/1ulsZuiC1A1hVpbjoCfuManCvY=
+github.com/epistemer/auth v0.5.0 h1:5hBwsKgbbmh03A8BsVh3oIGcPyW3CdxpqXzwO5espas=
+github.com/epistemer/auth v0.5.0/go.mod h1:W9dV5keiJFLMuXps/1ulsZuiC1A1hVpbjoCfuManCvY=
+github.com/epistemer/auth/apikey v0.1.0 h1:L8spQJeK9Xv609i5sJpsVL/5XTx0uCkDSgbT6fYISWs=
+github.com/epistemer/auth/apikey v0.1.0/go.mod h1:MmZaU7x17ZEimzRCFWe8ha7uTgSSH82RswlESokjyYY=
 github.com/epistemer/cfgx v0.2.0 h1:bDgYbom3jI0mRAUYWisp4wtuHId72tLKDABeEZjIYDI=
 github.com/epistemer/cfgx v0.2.0/go.mod h1:rHDMeIqNt3gQrYFyqqSMH8ELxGEb79kbjIvRflpTjCo=
 github.com/epistemer/errors v0.1.0 h1:i+y3tko4m+WPdVQPCOY+d0103wu0PNWO6owAONR6SOw=
