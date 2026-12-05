@@ -621,3 +621,44 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 		}
 	})
 }
+
+// A12 (F37): with NotYet, an undefined builder of the routes package, and a
+// routes package that doesn't exist yet, aren't errors; any other error is.
+func TestTypesNotYet(t *testing.T) {
+	for _, name := range []string{"missing_builder", "missing_builder_alias", "missing_out"} {
+		t.Run(name, func(t *testing.T) {
+			caseDir := filepath.Join("testdata", "types", name)
+			pkg, diags := directive.Syntax(readGoFiles(t, caseDir))
+			if len(diags) != 0 {
+				t.Fatalf("syntax diagnostics: %v", diags)
+			}
+			out := ""
+			if b, err := os.ReadFile(filepath.Join(caseDir, "out.txt")); err == nil {
+				if rel := strings.TrimSpace(string(b)); rel != "" {
+					out = filepath.Join(caseDir, filepath.FromSlash(rel))
+				}
+			}
+			tDiags, err := directive.Types(t.Context(), caseDir, pkg, out, directive.NotYet())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(tDiags) != 0 {
+				t.Fatalf("NotYet still reports %v", tDiags)
+			}
+			// Without it, the refusal is there.
+			plain, err := directive.Types(t.Context(), caseDir, pkg, out)
+			if err != nil || len(plain) != 1 || !strings.Contains(plain[0].Message, "doesn't exist yet") {
+				t.Fatalf("without NotYet = (%v, %v), want the A6 message", plain, err)
+			}
+		})
+	}
+
+	t.Run("another error stays", func(t *testing.T) {
+		caseDir := filepath.Join("testdata", "types", "typecheck_error")
+		pkg, _ := directive.Syntax(readGoFiles(t, caseDir))
+		tDiags, err := directive.Types(t.Context(), caseDir, pkg, "", directive.NotYet())
+		if err != nil || len(tDiags) != 1 || !strings.Contains(tDiags[0].Message, "doesn't type-check") {
+			t.Fatalf("typecheck_error with NotYet = (%v, %v)", tDiags, err)
+		}
+	})
+}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/epistemer/errors"
 	"github.com/epistemer/handlers"
@@ -14,10 +15,14 @@ import (
 
 // Guard is a fake: a session when Session is true, and the permissions in
 // Granted. Prepare accepts every route; Check refuses with ErrNoSession or
-// ErrForbidden.
+// ErrForbidden, and (A11) with ErrStale on a route with a Within window when
+// the last proof is older than it.
 type Guard struct {
 	Session bool
 	Granted map[string]bool
+	// ProofAge is how long ago the session's last proof was made (A11). A
+	// route whose Within is shorter than it is refused with ErrStale.
+	ProofAge time.Duration
 }
 
 var (
@@ -25,10 +30,16 @@ var (
 	ErrNoSession = errors.Key("errors.handlerstest.no_session", "no session", errors.Unauthenticated)
 	// ErrForbidden is returned when a permission route is accessed without its permission.
 	ErrForbidden = errors.Key("errors.handlerstest.forbidden", "forbidden", errors.Forbidden)
+	// ErrStale is returned when a route with a Within window is accessed after
+	// a proof older than the window (A11).
+	ErrStale = errors.Key("errors.handlerstest.stale", "the last proof is too old", errors.Forbidden)
 )
 
 // Prepare accepts every route with a known Auth value.
 func (g Guard) Prepare(rt handlers.Route) error {
+	if rt.Within < 0 || rt.Within > 24*time.Hour || (rt.Within != 0 && rt.Auth == handlers.Public) {
+		return fmt.Errorf("handlerstest: route %q: invalid Within %v", rt.Key, rt.Within)
+	}
 	switch rt.Auth {
 	case handlers.Public, handlers.Session, handlers.Permission:
 		return nil
@@ -47,7 +58,7 @@ func (g Guard) Check(_ *http.Request, rt handlers.Route) error {
 		if !g.Session {
 			return ErrNoSession
 		}
-		return nil
+		return g.fresh(rt)
 	case handlers.Permission:
 		if !g.Session {
 			return ErrNoSession
@@ -55,17 +66,26 @@ func (g Guard) Check(_ *http.Request, rt handlers.Route) error {
 		if !g.Granted[rt.Permission] {
 			return ErrForbidden
 		}
-		return nil
+		return g.fresh(rt)
 	default:
 		panic(fmt.Sprintf("handlerstest: unknown auth %d", rt.Auth))
 	}
 }
 
+// fresh refuses a proof older than rt's Within window (A11).
+func (g Guard) fresh(rt handlers.Route) error {
+	if rt.Within > 0 && g.ProofAge > rt.Within {
+		return ErrStale
+	}
+	return nil
+}
+
 // Admit returns a check mirroring Guard.Check with a nil error.
 func (g Guard) Admit(*http.Request) (func(handlers.Route) bool, error) {
 	snap := Guard{
-		Session: g.Session,
-		Granted: maps.Clone(g.Granted),
+		Session:  g.Session,
+		Granted:  maps.Clone(g.Granted),
+		ProofAge: g.ProofAge,
 	}
 	return func(rt handlers.Route) bool {
 		return snap.Check(nil, rt) == nil

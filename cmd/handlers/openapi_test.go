@@ -164,6 +164,12 @@ func TestOpenAPI72Rows(t *testing.T) {
 		{"x_max_body_bad_syntax.yaml", `POST /orders: x-max-body: "20MB" is not a size: write a positive whole number and B, KiB, MiB or GiB, as 20MiB`},
 		{"x_max_body_overflow.yaml", `POST /orders: x-max-body: "9999999999GiB" is larger than a body can be`},
 		{"x_max_body_on_get.yaml", `GET /orders: x-max-body on a GET route, which has no body`},
+		{"x_within_public.yaml", `GET /orders: x-within on a public operation, which has no session to prove`},
+		{"x_within_non_string.yaml", `GET /orders: x-within must be a string, as "5m"`},
+		{"x_within_bad_syntax.yaml", `GET /orders: x-within: "soon" is not a window: write a whole number of seconds with a unit, as 5m`},
+		{"x_within_on_path.yaml", `/orders: x-within on a path: put it on each operation`},
+		{"x_within_on_document.yaml", `openapi: x-within on the document: put it on each operation`},
+		{"x_within_too_long.yaml", `GET /orders: x-within: "48h" is outside 1s to 24h`},
 	}
 
 	for _, tc := range cases {

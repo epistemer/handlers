@@ -50,9 +50,13 @@ func buildTextUnmarshaler() *types.Interface {
 // Types type-checks the package in dir with go/packages and checks parameter types (§4.2).
 // It returns only the diagnostics that need type information. Cancelling ctx
 // stops the go command it runs.
-func Types(ctx context.Context, dir string, pkg *Package, out string) ([]Diagnostic, error) {
+func Types(ctx context.Context, dir string, pkg *Package, out string, opts ...TypesOption) ([]Diagnostic, error) {
 	if pkg == nil || len(pkg.Routes) == 0 {
 		return nil, nil
+	}
+	var o typesOptions
+	for _, opt := range opts {
+		opt(&o)
 	}
 
 	cfg := &packages.Config{
@@ -70,6 +74,17 @@ func Types(ctx context.Context, dir string, pkg *Package, out string) ([]Diagnos
 		return nil, fmt.Errorf("no package found in %s", dir)
 	}
 	lpkg := lpkgs[0]
+
+	if len(lpkg.Errors) > 0 && o.notYet {
+		// A12 (F37): gen writes the route table, and the builders the package
+		// links to are written after it (by the routes generator), so an
+		// undefined name of the routes package isn't an error yet. Any other
+		// error still is; vet, which runs after generation, is the check that
+		// the links resolve.
+		if _, rest := splitRouteErrors(lpkg, dir, out); len(rest) < len(lpkg.Errors) {
+			lpkg.Errors = rest
+		}
+	}
 
 	if len(lpkg.Errors) > 0 {
 		if diag, ok := findRouteDiagnostic(lpkg, dir, out); ok {
@@ -120,6 +135,15 @@ func Types(ctx context.Context, dir string, pkg *Package, out string) ([]Diagnos
 			p := &r.Params[i]
 			pt := sigParams.At(2 + i).Type()
 			typeName := types.TypeString(pt, types.RelativeTo(lpkg.Types))
+
+			if b, ok := pt.(*types.Basic); ok && b.Kind() == types.Invalid {
+				diags = append(diags, Diagnostic{
+					Pos:      p.Pos,
+					Severity: Error,
+					Message:  fmt.Sprintf("parameter %s: its type can't be resolved", p.Name),
+				})
+				continue
+			}
 
 			if isDeclaredInPackage(pt, lpkg.Types) {
 				diags = append(diags, Diagnostic{
@@ -318,6 +342,62 @@ func parsePackageErrorPos(posStr, fallbackDir string) token.Position {
 	}
 	pos.Filename = posStr
 	return pos
+}
+
+// TypesOption configures Types.
+type TypesOption func(*typesOptions)
+
+type typesOptions struct{ notYet bool }
+
+// NotYet makes Types treat the errors A6 names, a name of the generated routes
+// package or the import of that package before it exists, as not yet an
+// error (F37, A12): the caller is gen, and the generated builders come after
+// its table. Every other error is reported as before.
+func NotYet() TypesOption { return func(o *typesOptions) { o.notYet = true } }
+
+// splitRouteErrors splits lpkg's errors into those A6 reports as a missing
+// builder or routes package, and the rest.
+func splitRouteErrors(lpkg *packages.Package, dir, out string) (notYet, rest []packages.Error) {
+	// go list reports each error twice, once with a position and once as
+	// text with a position relative to dir; classify both against an
+	// absolute dir.
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	for _, e := range lpkg.Errors {
+		if routeOnly(lpkg, e, dir, out) {
+			notYet = append(notYet, e)
+		} else {
+			rest = append(rest, e)
+		}
+	}
+	return notYet, rest
+}
+
+// routeOnly reports whether e is entirely about a link A6 names. An error
+// without a position is the compiler's text for several errors; it counts
+// only when each of its lines does, so a real error bundled with a missing
+// builder isn't passed over with it.
+func routeOnly(lpkg *packages.Package, e packages.Error, dir, out string) bool {
+	one := *lpkg
+	if e.Pos != "" || !strings.Contains(strings.TrimSpace(e.Msg), "\n") {
+		one.Errors = []packages.Error{e}
+		_, ok := findRouteDiagnostic(&one, dir, out)
+		return ok
+	}
+	lines := 0
+	for line := range strings.SplitSeq(e.Msg, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasSuffix(line, "too many errors") {
+			continue
+		}
+		lines++
+		one.Errors = []packages.Error{{Msg: line}}
+		if _, ok := findRouteDiagnostic(&one, dir, out); !ok {
+			return false
+		}
+	}
+	return lines > 0
 }
 
 func findRouteDiagnostic(lpkg *packages.Package, dir, out string) (Diagnostic, bool) {

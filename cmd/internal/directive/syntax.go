@@ -28,11 +28,13 @@ type routeRec struct {
 	viewPos   token.Position
 	searchPos token.Position
 	bodyPos   token.Position
+	withinPos token.Position
 	keyValid  bool
 	methodOK  bool
 	pathOK    bool
 	permValid bool
 	bodyOK    bool
+	withinOK  bool
 	hasKey    bool
 	hasMethod bool
 	hasPath   bool
@@ -74,6 +76,7 @@ var knownDirectives = map[string]bool{
 	"search": true,
 	"entity": true,
 	"body":   true,
+	"within": true,
 	"param":  true,
 }
 
@@ -640,6 +643,20 @@ func validateDirectives(lines []parsedLine, fn *ast.FuncDecl, funcPos token.Posi
 				rec.route.MaxBody = n
 			}
 
+		case "within":
+			rec.withinPos = l.pos
+			d, errMsg := ParseWithin(l.val, "h:within")
+			if errMsg != "" {
+				diags = append(diags, Diagnostic{
+					Pos:      l.pos,
+					Severity: Error,
+					Message:  errMsg,
+				})
+			} else {
+				rec.withinOK = true
+				rec.route.Within = d
+			}
+
 		case "param":
 			pName, from, labelText, ok := parseParamDirective(l.val)
 			if !ok {
@@ -731,6 +748,14 @@ func validateDirectives(lines []parsedLine, fn *ast.FuncDecl, funcPos token.Posi
 			Pos:      rec.bodyPos,
 			Severity: Error,
 			Message:  "h:body on a GET route, which has no body",
+		})
+	}
+
+	if rec.withinOK && rec.route.Auth == "public" {
+		diags = append(diags, Diagnostic{
+			Pos:      rec.withinPos,
+			Severity: Error,
+			Message:  "h:within on a public route, which has no session to prove",
 		})
 	}
 

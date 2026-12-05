@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/epistemer/handlers/cmd/internal/directive"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -120,6 +121,7 @@ type openAPIOpInfo struct {
 	hasXPerm bool
 	label    string
 	maxBody  int64
+	within   int64
 	params   []paramDoc
 }
 
@@ -160,11 +162,19 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 
 	var ops []*openAPIOpInfo
 
+	// x-within belongs on an operation. On the document or a path it would
+	// be ignored, and an ignored freshness requirement is a silent downgrade.
+	if _, ok := spec.Extensions["x-within"]; ok {
+		addErr("openapi", "x-within on the document: put it on each operation")
+	}
 	if spec.Paths != nil {
 		for _, pathStr := range spec.Paths.Keys() {
 			pathItem := spec.Paths.Value(pathStr)
 			if pathItem == nil {
 				continue
+			}
+			if _, ok := pathItem.Extensions["x-within"]; ok {
+				addErr(pathStr, "x-within on a path: put it on each operation")
 			}
 			for _, entry := range orderedOperations(pathItem) {
 				method := entry.method
@@ -244,6 +254,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 
 				label := resolveOpenAPIOpLabel(loc, op, opID, addErr)
 				maxBody := checkOpenAPIMaxBody(loc, method, op, addErr)
+				within := checkOpenAPIWithin(loc, auth, op, addErr)
 
 				// Finalize parameter Var now that goName is known.
 				for i := range params {
@@ -266,6 +277,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 					hasXPerm: hasXPerm,
 					label:    label,
 					maxBody:  maxBody,
+					within:   within,
 					params:   params,
 				})
 			}
@@ -416,6 +428,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 			Params:     info.params,
 			Permission: info.permKey,
 			MaxBody:    info.maxBody,
+			Within:     info.within,
 			Operation:  info.opID,
 		})
 	}
@@ -893,6 +906,29 @@ func checkOpenAPIMaxBody(loc, method string, op *openapi3.Operation, addErr func
 		return 0
 	}
 	return n
+}
+
+// checkOpenAPIWithin reads x-within (A11): the seconds a proof stays fresh.
+func checkOpenAPIWithin(loc, auth string, op *openapi3.Operation, addErr func(loc, msg string)) int64 {
+	raw, ok := op.Extensions["x-within"]
+	if !ok {
+		return 0
+	}
+	s, isStr := raw.(string)
+	if !isStr {
+		addErr(loc, `x-within must be a string, as "5m"`)
+		return 0
+	}
+	d, errMsg := directive.ParseWithin(s, "x-within")
+	if errMsg != "" {
+		addErr(loc, errMsg)
+		return 0
+	}
+	if auth == "public" {
+		addErr(loc, "x-within on a public operation, which has no session to prove")
+		return 0
+	}
+	return int64(d / time.Second)
 }
 
 func deriveRouteKey(operationID string) string {

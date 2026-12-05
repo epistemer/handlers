@@ -21,6 +21,7 @@ var directiveNames = []string{
 	"view",
 	"search",
 	"body",
+	"within",
 	"param",
 }
 
@@ -34,6 +35,7 @@ var directiveDocs = map[string]string{
 	"view":   "h:view [true] — Mark route as a view page (takes no value or true).",
 	"search": "h:search [true] — Include route in search (takes no value or true).",
 	"body":   "h:body <size> — Maximum request body size for this route: positive whole number and B, KiB, MiB, or GiB (e.g. 20MiB).",
+	"within": "h:within <duration> — How fresh the user's proof must be for this route (A11): a whole number of seconds with a unit, 1s to 24h (e.g. 5m). A stale proof is auth.ErrStale; not on a public route.",
 	"param":  "h:param <name> [from <key>] [label <text>] — A path parameter's source, a GET route of this package without parameters that suggests its values, and its label (defaults to the parameter name made readable).",
 }
 

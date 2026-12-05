@@ -245,7 +245,7 @@ func (h *H) Home(w http.ResponseWriter, r *http.Request) error { return nil }
 			t.Fatalf("error run wrote output dir")
 		}
 
-		// Missing out package linked before gen -> exit 1 with guidance
+		// Missing out package linked before gen -> gen writes the table (A12)
 		if err := os.WriteFile(filepath.Join(tmpMod, "h.go"), []byte(`package w
 
 import (
@@ -266,9 +266,54 @@ func (h *H) Home(w http.ResponseWriter, r *http.Request) error {
 `), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		// A12 (F37): gen writes the table, and the builders come after it, so
+		// the link is not yet an error; vet, which runs after generation, is
+		// the check, and refuses until the builders exist.
+		var stderr string
+		code, stdout, stderr = runBin(t, bin, tmpMod, "", "gen", "-out", "adminroutes", ".")
+		if code != 0 {
+			t.Fatalf("missing out gen = (%d, %q, %q), want (0, ...): a link to a route of the package gen is about to write isn't an error", code, stdout, stderr)
+		}
+		if _, err := os.Stat(filepath.Join(tmpMod, "adminroutes", "zz_adminroutes.routes.json")); err != nil {
+			t.Fatalf("expected the table: %v", err)
+		}
+		code, stdout, _ = runBin(t, bin, tmpMod, "", "vet", ".")
+		if code != 1 || !strings.Contains(stdout, "the package doesn't type-check") {
+			t.Fatalf("vet before the builders = (%d, %q), want it to refuse: the links don't resolve until the builders are generated", code, stdout)
+		}
+
+		// Another error beside the link is still refused, and writes nothing.
+		if err := os.RemoveAll(filepath.Join(tmpMod, "adminroutes")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tmpMod, "h.go"), []byte(`package w
+
+import (
+	"net/http"
+
+	"example.com/w/adminroutes"
+)
+
+type H struct{}
+
+//h:key home
+//h:method GET
+//h:path /
+func (h *H) Home(w http.ResponseWriter, r *http.Request) error {
+	_ = adminroutes.EventsList()
+	var n int = "not an int"
+	_ = n
+	return nil
+}
+`), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		code, stdout, _ = runBin(t, bin, tmpMod, "", "gen", "-out", "adminroutes", ".")
-		if code != 1 || !strings.Contains(stdout, "example.com/w/adminroutes doesn't exist yet: generate the routes before linking to them") {
-			t.Fatalf("missing out gen = (%d, %q), want message *example.com/w/adminroutes doesn't exist yet: generate the routes before linking to them*", code, stdout)
+		if code != 1 || !strings.Contains(stdout, "the package doesn't type-check") {
+			t.Fatalf("another error gen = (%d, %q), want *the package doesn't type-check*", code, stdout)
+		}
+		if _, err := os.Stat(filepath.Join(tmpMod, "adminroutes")); !os.IsNotExist(err) {
+			t.Fatalf("a refused gen wrote output")
 		}
 	})
 }

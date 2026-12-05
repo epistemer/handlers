@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.6.0] - 2026-12-02
+
+Decided by epistemer on 2026-12-02 (neozp D13): Confab's F52, F37 and the
+handlers half of F56. The design is [ADR 0009](docs/adr/0009-fresh-proof-and-not-yet-links.md).
+
+### Added
+- `//h:within <duration>` and `x-within`: how recent a proof the route needs,
+  1s to 24h in whole seconds, not on a public route (A11). `routes/v1`
+  `withinSeconds`, `Route.Within`, `vet` and the language server check it,
+  the routes template writes it. `handlerstest.Guard` has `ProofAge` and
+  `ErrStale` to fake it.
+
+### Changed
+- `handlers gen` no longer refuses a link to a builder of the routes package
+  it is about to write, or an import of that package before it exists (A12,
+  F37). `gen` writes the table and the builders come after it, so `vet` and
+  the compiler are the check that the links resolve; every other type error
+  still stops `gen`. `vet` and the language server keep A6's messages.
+
 ## [v0.5.3] - 2026-12-01
 
 The nested modules require the root at v0.5.2, as #30 did for v0.5.0. No

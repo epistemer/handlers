@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/epistemer/handlers/internal/recovery"
 )
@@ -100,6 +101,11 @@ func (m *Mount) handle(i int, handlerNil bool, build func(ew ErrorWriter) http.H
 	rt := m.routes[i]
 	ew := m.errorWriterFor(rt.Surface)
 
+	if rt.Within < 0 || rt.Within > 24*time.Hour || rt.Within%time.Second != 0 || (rt.Within != 0 && rt.Auth == Public) {
+		// A11: a route table that asks for a freshness the guard can't judge
+		// is a mistake to stop at registration, not a requirement to drop.
+		panic(fmt.Sprintf("handlers: route %s: invalid Within %v", rt.Key, rt.Within))
+	}
 	switch rt.Auth {
 	case Public:
 	case Session, Permission:

@@ -131,6 +131,7 @@
       ],
       "permission": "items.read",
       "maxBody": 524288,
+      "withinSeconds": 600,
       "operation": "deleteItem"
     }
   ],

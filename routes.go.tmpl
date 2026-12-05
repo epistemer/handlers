@@ -7,6 +7,9 @@ import (
 {{- if .has_strconv}}
 	strconv "strconv"
 {{- end}}
+{{- if .has_time}}
+	time "time"
+{{- end}}
 
 	handlers "github.com/epistemer/handlers"
 {{- if .is_json}}
@@ -40,6 +43,9 @@ var Routes = []handlers.Route{
 		Searchable: {{.search}},
 {{- if .max_body}}
 		MaxBody: {{.max_body}},
+{{- end}}
+{{- if .within_seconds}}
+		Within: {{.within_seconds}} * time.Second,
 {{- end}}
 {{- if .operation}}
 		Operation: {{printf "%q" .operation}},
