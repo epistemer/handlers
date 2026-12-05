@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -310,4 +311,129 @@ func TestAPIKeys(t *testing.T) {
 func TestWithAPIKeysPanicsOnNil(t *testing.T) {
 	assertPanics(t, "nil store", func() { authguard.WithAPIKeys(nil, "X-API-Key") })
 	assertPanics(t, "empty header", func() { authguard.WithAPIKeys(&apikey.Store{}, "") })
+}
+
+// Review 0014: the key guard's edges.
+func TestAPIKeyEdges(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	grp, err := env.ac.CreateGroup(ctx, "Managers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.ac.Grant(ctx, grp.ID, permOrdersManage); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.ac.Join(ctx, "u1", grp.ID); err != nil {
+		t.Fatal(err)
+	}
+	kdb, err := bolt.Open(filepath.Join(t.TempDir(), "keys.db"), 0o600, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = kdb.Close() })
+	keys, err := apikey.New(kdb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, secret, err := keys.Create(ctx, "u1", "partner", []string{"orders.manage"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lbl := i18n.Key("test.edges", "Route")
+	routes := []handlers.Route{
+		{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Label: lbl},
+		{Key: "danger", Method: "POST", Prefix: "/api", Pattern: "/danger", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Within: time.Minute, Label: lbl},
+	}
+	g := authguard.New(env.kit.Auth, env.ac, authguard.WithAPIKeys(keys, "x-api-key", authguard.KeyLimit(5, time.Minute)))
+	mux := http.NewServeMux()
+	m := handlers.NewMount(mux, routes, g, handlers.WithErrors(handlers.WriteJSON))
+	for i := range routes {
+		m.Handle(i, func(w http.ResponseWriter, r *http.Request) error { _, _ = io.WriteString(w, "ok"); return nil })
+	}
+	m.Done()
+	handler := env.kit.Auth.Load(auth.Cookie())(mux)
+	code := func(err error) string { return errors.Public(err).K() }
+	do := func(method, path, remote string, hdr http.Header, c *http.Cookie) (int, string) {
+		req := httptest.NewRequest(method, "https://shop.example/api"+path, nil)
+		req.RemoteAddr = remote
+		for k, vs := range hdr {
+			for _, v := range vs {
+				req.Header.Add(k, v)
+			}
+		}
+		if c != nil {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code >= 400 {
+			return rec.Code, errorCode(t, rec.Body.String())
+		}
+		return rec.Code, rec.Body.String()
+	}
+
+	t.Run("a session and a key together are refused", func(t *testing.T) {
+		sara := env.signIn("sara", true)
+		if c, e := do("GET", "/orders", "192.0.2.1:1", http.Header{"X-Api-Key": {secret}}, sara); c != 400 || e != code(authguard.ErrBothCredentials) {
+			t.Errorf("= (%d, %s), want 400 both credentials", c, e)
+		}
+	})
+	t.Run("a blank or repeated header is a wrong key, not a fallback to a session", func(t *testing.T) {
+		sara := env.signIn("sara", true)
+		if c, e := do("GET", "/orders", "192.0.2.2:1", http.Header{"X-Api-Key": {""}}, nil); c != 401 || e != code(apikey.ErrInvalid) {
+			t.Errorf("blank = (%d, %s), want 401", c, e)
+		}
+		if c, e := do("GET", "/orders", "192.0.2.3:1", http.Header{"X-Api-Key": {secret, secret}}, nil); c != 401 || e != code(apikey.ErrInvalid) {
+			t.Errorf("two values = (%d, %s), want 401", c, e)
+		}
+		// The session alone still works: the header is what makes it a key's request.
+		if c, _ := do("GET", "/orders", "192.0.2.4:1", nil, sara); c != 200 {
+			t.Errorf("a session alone = %d, want 200", c)
+		}
+	})
+	t.Run("a route with a window says so before it looks at the key", func(t *testing.T) {
+		if c, e := do("POST", "/danger", "192.0.2.5:1", http.Header{"X-Api-Key": {"ak_nonsense"}}, nil); c != 403 || e != code(authguard.ErrNeedsPerson) {
+			t.Errorf("a wrong key on a window route = (%d, %s), want 403 needs a person: no probing there", c, e)
+		}
+	})
+	t.Run("a burst of concurrent wrong keys is bounded by the limit", func(t *testing.T) {
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		codes := map[int]int{}
+		for i := 0; i < 100; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				c, _ := do("GET", "/orders", "192.0.2.50:1", http.Header{"X-Api-Key": {"ak_nonsense_nonsense"}}, nil)
+				mu.Lock()
+				codes[c]++
+				mu.Unlock()
+			}()
+		}
+		wg.Wait()
+		if codes[401] > 5 {
+			t.Errorf("%d wrong keys were looked at with a limit of 5 (codes %v)", codes[401], codes)
+		}
+		if codes[429] < 95 {
+			t.Errorf("only %d of 100 were refused as too many (codes %v)", codes[429], codes)
+		}
+	})
+	t.Run("a bad window is refused at Prepare", func(t *testing.T) {
+		for _, rt := range []handlers.Route{
+			{Key: "k", Auth: handlers.Session, Within: -time.Second},
+			{Key: "k", Auth: handlers.Public, Within: time.Minute},
+		} {
+			if err := g.Prepare(rt); err == nil {
+				t.Errorf("Prepare accepted %+v", rt)
+			}
+		}
+	})
+	t.Run("options are validated when the guard is built", func(t *testing.T) {
+		assertPanics(t, "a limit without a window", func() {
+			authguard.WithAPIKeys(keys, "X-API-Key", authguard.KeyLimit(3, 0))(nil)
+		})
+		assertPanics(t, "a header with a space", func() { authguard.WithAPIKeys(keys, "X API Key") })
+		assertPanics(t, "a header with a newline", func() { authguard.WithAPIKeys(keys, "X-API-Key\n") })
+	})
 }

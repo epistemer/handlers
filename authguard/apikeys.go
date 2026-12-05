@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/textproto"
 	"strings"
 	"sync"
 	"time"
@@ -25,10 +26,17 @@ var (
 	// ErrKeyUnavailable is returned when the key store or the permissions
 	// couldn't answer (503): a client retries, it doesn't give up.
 	ErrKeyUnavailable = errs.Key("errors.authguard.key_unavailable", "API keys can't be checked now; try again", errs.Unavailable)
+	// ErrBothCredentials is returned for a request that carries a session and
+	// an API key: it would be judged as the key's while the handler saw the
+	// session's user (400).
+	ErrBothCredentials = errs.Key("errors.authguard.both_credentials", "send a session or an API key, not both", errs.Invalid)
 	// ErrNeedsPerson is returned for a key on a route that asks for a fresh
 	// proof (Within): a person proves who they are, a key can't (403).
 	ErrNeedsPerson = errs.Key("errors.authguard.needs_person", "this route needs a person's fresh proof, not an API key", errs.Forbidden)
 )
+
+// maxTracked bounds the clients the limit remembers.
+const maxTracked = 65536
 
 // keyGuard is the API-key half of the guard.
 type keyGuard struct {
@@ -40,8 +48,9 @@ type keyGuard struct {
 	client func(*http.Request) string
 	now    func() time.Time
 
-	mu    sync.Mutex
-	tries map[string]*window
+	mu        sync.Mutex
+	tries     map[string]*window
+	lastSweep time.Time
 }
 
 type window struct {
@@ -86,9 +95,10 @@ func WithAPIKeys(keys *apikey.Store, header string, opts ...KeyOption) Option {
 	if keys == nil {
 		panic("authguard: nil apikey store")
 	}
-	if header == "" {
-		panic("authguard: empty API key header")
+	if !validHeader(header) {
+		panic("authguard: the API key header must be an HTTP header name, as X-API-Key")
 	}
+	header = textproto.CanonicalMIMEHeaderKey(header)
 	return func(g *guard) {
 		k := &keyGuard{
 			store: keys, header: header,
@@ -99,8 +109,27 @@ func WithAPIKeys(keys *apikey.Store, header string, opts ...KeyOption) Option {
 		for _, o := range opts {
 			o(k)
 		}
+		if k.client == nil || k.now == nil || (k.limit > 0 && k.per <= 0) {
+			panic("authguard: invalid API key options: a limit needs a positive window, a client and a clock")
+		}
 		g.keys = k
 	}
+}
+
+// validHeader reports whether s is an HTTP field name: RFC 9110 token bytes.
+func validHeader(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+			strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func remoteHost(r *http.Request) string {
@@ -113,10 +142,57 @@ func remoteHost(r *http.Request) string {
 // applies says a request is to be judged as a key's.
 func (k *keyGuard) applies(r *http.Request, rt handlers.Route) bool {
 	return rt.Auth == handlers.Permission && rt.Surface == handlers.JSON &&
-		strings.TrimSpace(r.Header.Get(k.header)) != ""
+		len(r.Header.Values(k.header)) > 0
 }
 
-// blocked says the client has sent its share of wrong keys.
+// presented is the key a request carries: exactly one non-blank value of the
+// header; anything else is "" and counts as a wrong key.
+func (k *keyGuard) presented(r *http.Request) string {
+	vals := r.Header.Values(k.header)
+	if len(vals) != 1 {
+		return ""
+	}
+	return strings.TrimSpace(vals[0])
+}
+
+// reserve counts a try against the client before its key is looked at, so
+// a burst of concurrent requests can't all pass a limit the first of them
+// hasn't reached yet. It returns false when the client is out of tries.
+func (k *keyGuard) reserve(r *http.Request) bool {
+	if k.limit <= 0 {
+		return true
+	}
+	c, now := k.client(r), k.now()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.forget(now)
+	w := k.tries[c]
+	if w == nil || now.Sub(w.start) >= k.per {
+		w = &window{start: now}
+		k.tries[c] = w
+	}
+	if w.fails >= k.limit {
+		return false
+	}
+	w.fails++
+	return true
+}
+
+// release gives a try back: the key was right, or the store was down, which
+// isn't the client's wrong key.
+func (k *keyGuard) release(r *http.Request) {
+	if k.limit <= 0 {
+		return
+	}
+	c := k.client(r)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if w := k.tries[c]; w != nil && w.fails > 0 {
+		w.fails--
+	}
+}
+
+// blocked says the client is out of tries, without counting one.
 func (k *keyGuard) blocked(r *http.Request) bool {
 	if k.limit <= 0 {
 		return false
@@ -128,43 +204,58 @@ func (k *keyGuard) blocked(r *http.Request) bool {
 	return w != nil && now.Sub(w.start) < k.per && w.fails >= k.limit
 }
 
-// fail counts a wrong key against the client.
-func (k *keyGuard) fail(r *http.Request) {
-	if k.limit <= 0 {
+// forget drops the windows that have ended, at most once in a quarter
+// window, and some arbitrary ones when more than maxTracked clients are
+// remembered: a flood of distinct addresses costs bounded memory and an
+// amortised sweep, not a scan per request. Held under k.mu.
+func (k *keyGuard) forget(now time.Time) {
+	if len(k.tries) < maxTracked/2 || now.Sub(k.lastSweep) < k.per/4 {
 		return
 	}
-	c, now := k.client(r), k.now()
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if len(k.tries) > 4096 { // forget windows that have ended
-		for key, w := range k.tries {
-			if now.Sub(w.start) >= k.per {
-				delete(k.tries, key)
-			}
+	k.lastSweep = now
+	for key, w := range k.tries {
+		if now.Sub(w.start) >= k.per {
+			delete(k.tries, key)
 		}
 	}
-	w := k.tries[c]
-	if w == nil || now.Sub(w.start) >= k.per {
-		w = &window{start: now}
-		k.tries[c] = w
+	if len(k.tries) > maxTracked {
+		drop := len(k.tries) - maxTracked*9/10
+		for key := range k.tries {
+			if drop <= 0 {
+				break
+			}
+			delete(k.tries, key)
+			drop--
+		}
 	}
-	w.fails++
 }
 
-// verify reads the request's key; its error is what to answer.
-func (k *keyGuard) verify(r *http.Request) (apikey.Key, error) {
-	if k.blocked(r) {
+// verify reads the request's key; its error is what to answer. count is
+// false for Admit, which answers a question and counts no try.
+func (k *keyGuard) verify(r *http.Request, count bool) (apikey.Key, error) {
+	if count {
+		if !k.reserve(r) {
+			return apikey.Key{}, ErrTooManyKeys
+		}
+	} else if k.blocked(r) {
 		return apikey.Key{}, ErrTooManyKeys
 	}
-	key, err := k.store.Verify(r.Context(), strings.TrimSpace(r.Header.Get(k.header)))
+	key, err := k.store.Verify(r.Context(), k.presented(r))
 	switch {
 	case err == nil:
+		if count {
+			k.release(r)
+		}
 		return key, nil
 	case errors.Is(err, apikey.ErrInvalid):
-		k.fail(r)
-		return apikey.Key{}, apikey.ErrInvalid
+		return apikey.Key{}, apikey.ErrInvalid // the try stays counted
 	default:
-		slog.Default().Error("authguard: verifying an API key", "err", err)
+		if count {
+			k.release(r)
+		}
+		if r.Context().Err() == nil {
+			slog.Default().Error("authguard: verifying an API key", "err", err)
+		}
 		return apikey.Key{}, ErrKeyUnavailable
 	}
 }
@@ -175,10 +266,12 @@ func can(ctx context.Context, key apikey.Key, ac *access.Access, p *access.Perm)
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, auth.ErrForbidden):
+	case isRefusal(err):
 		return auth.ErrForbidden
 	default:
-		slog.Default().Error("authguard: checking an API key's permission", "err", err)
+		if ctx.Err() == nil {
+			slog.Default().Error("authguard: checking an API key's permission", "err", err)
+		}
 		return ErrKeyUnavailable
 	}
 }
@@ -187,12 +280,19 @@ func can(ctx context.Context, key apikey.Key, ac *access.Access, p *access.Perm)
 // context: Mount hands Check a request it owns and uses it afterwards, so
 // the handler sees the value (interface §11.2).
 func (k *keyGuard) check(r *http.Request, rt handlers.Route, p *access.Perm, ac *access.Access) error {
-	key, err := k.verify(r)
-	if err != nil {
-		return err
-	}
+	// A route that asks for a person's proof is no route for a key, and
+	// saying so before the key is looked at lets nobody probe keys there.
 	if rt.Within > 0 {
 		return ErrNeedsPerson
+	}
+	// A request that is a session's and a key's would be judged as the key's
+	// while the handler saw the session's user: ask for one.
+	if _, ok := auth.From(r.Context()); ok {
+		return ErrBothCredentials
+	}
+	key, err := k.verify(r, true)
+	if err != nil {
+		return err
 	}
 	if err := can(r.Context(), key, ac, p); err != nil {
 		return err
@@ -205,26 +305,36 @@ func (k *keyGuard) check(r *http.Request, rt handlers.Route, p *access.Perm, ac 
 }
 
 // admit is Admit's check for a request that carries a key: the key is read
-// once, on the first route asked about. It records nothing as used.
+// once, on the first route asked about, from a snapshot of the request (the
+// closure doesn't keep r). It counts no try and records nothing as used. A
+// request that already passed Check answers from the key it was admitted
+// with.
 func (k *keyGuard) admit(r *http.Request, ac *access.Access, perm func(string) (*access.Perm, bool)) func(handlers.Route) bool {
+	ctx := r.Context()
+	_, hasSession := auth.From(ctx)
+	surrogate := r.Clone(ctx) // headers and client, for the closure to use without r
 	var (
 		once sync.Once
 		key  apikey.Key
 		ok   bool
 	)
 	return func(rt handlers.Route) bool {
-		if !k.applies(r, rt) {
+		if !k.applies(surrogate, rt) || hasSession || rt.Within > 0 {
 			return false
 		}
 		once.Do(func() {
+			if kk, found := KeyFrom(ctx); found {
+				key, ok = kk, true
+				return
+			}
 			var err error
-			key, err = k.verify(r)
+			key, err = k.verify(surrogate, false)
 			ok = err == nil
 		})
-		if !ok || rt.Within > 0 {
+		if !ok {
 			return false
 		}
 		p, found := perm(rt.Permission)
-		return found && can(r.Context(), key, ac, p) == nil
+		return found && can(ctx, key, ac, p) == nil
 	}
 }

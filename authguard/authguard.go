@@ -74,6 +74,9 @@ func reqs(rt handlers.Route, rest ...auth.Requirement) []auth.Requirement {
 // Prepare verifies that rt's permission, if any, is declared in access.
 // Unknown Auth values panic per interface §12.2.
 func (g *guard) Prepare(rt handlers.Route) error {
+	if rt.Within < 0 || (rt.Within != 0 && rt.Auth == handlers.Public) {
+		return fmt.Errorf("authguard: route %q: invalid Within %v", rt.Key, rt.Within)
+	}
 	switch rt.Auth {
 	case handlers.Public, handlers.Session:
 		return nil
