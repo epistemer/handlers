@@ -30,10 +30,28 @@ taken for you, what's next, and what's waiting on you.
   `//h:perm <key> from <package>` as invalid, as the engine refuses it. Tests
   tokenise real lines with VS Code's own Go grammar (vendored, MIT) and
   vscode-textmate; against the old grammar four of them fail.
+- **Found while testing it:** the first `go tool -n handlers` after an
+  upgrade builds the tool; cold, that took 35 s in Confab, over the first
+  draft's 30 s timeout, which would have turned the extension silently off.
+  The probe now waits up to 3 minutes and logs that it is looking; only `no
+  such tool` is cached as a miss, while a timeout or another go error is
+  logged with go's message and tried again on the next file. A second run
+  configuration opens `examples/shop` on default settings and checks the
+  server starts by itself and reports an unsaved fault; the suite clears the
+  setting its other test writes, which the test instance otherwise keeps.
+  17 tests pass in VS Code 1.150.0; `VSCODE_TEST_PATH` runs them in an
+  installed VS Code instead of downloading one.
+- **Reviewed:** not by the other model family, as ownership.md asks: every
+  Gemini tier was out of quota for about 70 hours (Neon XHigh, Hydrogen Low
+  and Neon Low were tried). Claude reviewed it against the same checklist and
+  fixed what that found: a module's miss was probed again on every file it
+  opened, and a server that stopped stayed marked as running.
 - **Decided for you:** nothing of the API; `handlers.command` keeps its name,
   type and default.
-- **Waiting on you:** reload VS Code's window after the new build is
-  installed.
+- **Installed:** 0.2.0 into your VS Code; the old `handlers-0.1.0.vsix` build
+  in `dev/vscode` was removed (build output, never committed).
+- **Waiting on you:** reload VS Code's window (Developer: Reload Window) to
+  load 0.2.0.
 
 ## 2026-12-02 — v0.6.0: a fresh-proof window, links that aren't errors yet, API keys
 

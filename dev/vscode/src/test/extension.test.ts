@@ -12,6 +12,16 @@ async function api(): Promise<HandlersAPI> {
 }
 
 suite('handlers Extension Test Suite', () => {
+	// The test instance keeps its user data between runs: start from, and
+	// leave, the default setting.
+	const clear = () =>
+		vscode.workspace.getConfiguration('handlers').update('command', undefined, vscode.ConfigurationTarget.Global);
+	suiteSetup(async () => {
+		await clear();
+		await (await api()).settled();
+	});
+	suiteTeardown(clear);
+
 	// Runs first, on default settings: the fixture's go.mod has no handlers
 	// tool, so the extension must stay off instead of crashing in a loop.
 	test('stays off, without errors, where the module has no handlers tool', async function () {

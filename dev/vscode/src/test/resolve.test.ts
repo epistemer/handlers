@@ -4,10 +4,15 @@ import { moduleRoot, Probe, resolve } from '../resolve';
 
 // A fake system: files that exist, the module directories whose go.mod has
 // the tool, and what PATH holds.
-function fake(files: string[], toolIn: string[], onPath?: string): Probe {
+function fake(files: string[], toolIn: string[], onPath?: string, failing?: string): Probe {
 	const set = new Set(files.map((f) => path.resolve(f)));
 	return {
-		goToolHandlers: async (dir) => toolIn.map((d) => path.resolve(d)).includes(path.resolve(dir)),
+		goToolHandlers: async (dir) =>
+			failing !== undefined
+				? { kind: 'failed', detail: failing }
+				: toolIn.map((d) => path.resolve(d)).includes(path.resolve(dir))
+					? { kind: 'found' }
+					: { kind: 'missing' },
 		handlersOnPath: () => onPath,
 		exists: (f) => set.has(path.resolve(f)),
 	};
@@ -63,6 +68,19 @@ suite('resolve', () => {
 			['lsp', '-x'],
 			path.resolve('/zp'),
 		]);
+	});
+
+	test('a missing tool is final, a failing go is transient', async () => {
+		const missing = await resolve('/zp/a.go', undefined, fake(['/zp/go.mod'], []));
+		assert.strictEqual(missing.kind === 'none' && missing.transient, false);
+		const failed = await resolve('/app/a.go', undefined, fake(['/app/go.mod'], [], undefined, 'timed out after 180 s'));
+		assert.strictEqual(failed.kind === 'none' && failed.transient, true);
+		assert.match(failed.kind === 'none' ? failed.reason : '', /go tool -n handlers failed in .*: timed out after 180 s/);
+	});
+
+	test('a failing go still falls back to handlers on PATH', async () => {
+		const res = await resolve('/app/a.go', undefined, fake(['/app/go.mod'], [], '/usr/local/bin/handlers', 'boom'));
+		assert.strictEqual(res.kind === 'start' && res.command, '/usr/local/bin/handlers');
 	});
 
 	test('a file outside any module and nothing on PATH starts nothing', async () => {

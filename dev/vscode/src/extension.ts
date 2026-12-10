@@ -58,8 +58,16 @@ async function tryStart(file: string): Promise<void> {
   if (misses.has(where)) {
     return;
   }
+  if (where !== file) {
+    output?.appendLine(`handlers: looking for the handlers tool in ${where} (the first build can take a while)`);
+  }
   const res = await resolve(file, explicitCommand(), systemProbe);
   if (res.kind === "none") {
+    if (res.transient) {
+      // Not cached: the next Go file from this module tries again.
+      output?.appendLine(`handlers: route diagnostics are off for now: ${res.reason}`);
+      return;
+    }
     misses.add(where);
     output?.appendLine(`handlers: route diagnostics are off here: ${res.reason}.`);
     return;

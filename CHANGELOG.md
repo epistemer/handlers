@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- The VS Code extension (`dev/vscode`, 0.2.0) no longer crash-loops in a Go
+  workspace whose module doesn't declare the handlers tool. It starts the
+  server for a Go file's own module: `go tool handlers lsp` there when its
+  `go.mod` declares the tool, else `handlers` on PATH, else it stays off with
+  one line in its output channel. `from` and `label` stay highlighted as
+  keywords while a directive line is still being typed.
+
 ## [v0.6.0] - 2026-12-02
 
 Decided by epistemer on 2026-12-02 (neozp D13): Confab's F52, F37 and the
