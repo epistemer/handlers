@@ -3,6 +3,7 @@
 src/
 out/test/
 test-fixture/
+test-grammar/
 .gitignore
 vsc-extension-quickstart.md
 tsconfig.json
