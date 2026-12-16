@@ -48,8 +48,8 @@ func TestWithinRefusesAStaleProof(t *testing.T) {
 	}
 	lbl := i18n.Key("test.within", "Route")
 	routes := []handlers.Route{
-		{Key: "plain", Method: "POST", Prefix: "/a", Pattern: "/plain", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Label: lbl},
-		{Key: "danger", Method: "POST", Prefix: "/a", Pattern: "/danger", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Within: 5 * time.Minute, Label: lbl},
+		{Key: "plain", Method: "POST", Prefix: "/a", Pattern: "/plain", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl},
+		{Key: "danger", Method: "POST", Prefix: "/a", Pattern: "/danger", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Within: 5 * time.Minute, Label: lbl},
 		{Key: "me", Method: "POST", Prefix: "/a", Pattern: "/me", Surface: handlers.JSON, Auth: handlers.Session, Within: 5 * time.Minute, Label: lbl},
 	}
 	g := authguard.New(env.kit.Auth, env.ac)
@@ -166,9 +166,9 @@ func TestAPIKeys(t *testing.T) {
 	routes := []handlers.Route{
 		{Key: "open", Method: "GET", Prefix: "/api", Pattern: "/open", Surface: handlers.JSON, Auth: handlers.Public, Label: lbl},
 		{Key: "me", Method: "GET", Prefix: "/api", Pattern: "/me", Surface: handlers.JSON, Auth: handlers.Session, Label: lbl},
-		{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Label: lbl},
-		{Key: "html.orders", Method: "GET", Prefix: "/api", Pattern: "/html-orders", Surface: handlers.HTML, Auth: handlers.Permission, Permission: "orders.manage", Label: lbl},
-		{Key: "danger", Method: "POST", Prefix: "/api", Pattern: "/danger", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Within: time.Minute, Label: lbl},
+		{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl},
+		{Key: "html.orders", Method: "GET", Prefix: "/api", Pattern: "/html-orders", Surface: handlers.HTML, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl},
+		{Key: "danger", Method: "POST", Prefix: "/api", Pattern: "/danger", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Within: time.Minute, Label: lbl},
 	}
 	clock := now
 	g := authguard.New(env.kit.Auth, env.ac, authguard.WithAPIKeys(keys, "X-API-Key",
@@ -342,8 +342,8 @@ func TestAPIKeyEdges(t *testing.T) {
 	}
 	lbl := i18n.Key("test.edges", "Route")
 	routes := []handlers.Route{
-		{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Label: lbl},
-		{Key: "danger", Method: "POST", Prefix: "/api", Pattern: "/danger", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Within: time.Minute, Label: lbl},
+		{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl},
+		{Key: "danger", Method: "POST", Prefix: "/api", Pattern: "/danger", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Within: time.Minute, Label: lbl},
 	}
 	g := authguard.New(env.kit.Auth, env.ac, authguard.WithAPIKeys(keys, "x-api-key", authguard.KeyLimit(5, time.Minute)))
 	mux := http.NewServeMux()

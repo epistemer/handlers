@@ -6,8 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"go/build"
-	"go/parser"
-	"go/token"
 	"io"
 	"os"
 	"os/exec"
@@ -88,8 +86,7 @@ func runVet(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var allDiags []directive.Diagnostic
 	var vetted []vettedPkg
 	for _, dir := range dirs {
-		routesPkg, extCounts := vetContext(dir)
-		pkg, diags, err := analyzePackageDir(dir, "", routesPkg, extCounts)
+		pkg, diags, err := analyzePackageDir(dir, "", vetContext(dir))
 		if err != nil {
 			fmt.Fprintf(stderr, "handlers vet: %v\n", err)
 			return 1
@@ -227,53 +224,36 @@ func expandPackages(patterns []string) ([]string, error) {
 }
 
 func checkPackageDir(dir string) ([]directive.Diagnostic, error) {
-	routesPkg, extCounts := vetContext(dir)
-	_, diags, err := analyzePackageDir(dir, "", routesPkg, extCounts)
+	_, diags, err := analyzePackageDir(dir, "", vetContext(dir))
 	return diags, err
 }
 
 // vetContext finds, for a handler package directory checked without gen's
-// flags, the name of its routes package and the routes of other committed
-// files that take its permissions, as gen computes them. The name is the
-// committed routes file's, whose source is dir. Before the package's first
-// gen there is none: the name is "", analyzePackageDir guesses it for the
-// own-package check, and the count takes routes from any package, since
-// gen's -out may name the package otherwise.
-func vetContext(dir string) (string, map[string]int) {
+// flags, how many routes of other committed routes files import each of its
+// permissions, as gen counts them (A14). Its routes package is the committed
+// routes file's whose source is dir; before the package's first gen there is
+// none, and no route can import its permissions yet.
+func vetContext(dir string) map[string]int {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return "", nil
+		return nil
 	}
 	modRoot, ok := findGoModUp(abs)
 	if !ok {
-		return "", nil
+		return nil
 	}
 	sourceRel, err := relSlash(modRoot, abs)
 	if err != nil {
-		return "", nil
+		return nil
 	}
-	pkgName, outRel := committedRoutesFor(modRoot, sourceRel)
-	return pkgName, countCommittedTakingRoutes(modRoot, sourceRel, outRel, pkgName)
+	_, outRel := committedRoutesFor(modRoot, sourceRel)
+	if outRel == "" {
+		return nil
+	}
+	return countCommittedTakingRoutes(modRoot, sourceRel, outRel, directive.ImportPath(filepath.Join(modRoot, filepath.FromSlash(outRel))))
 }
 
-// firstPackageClause returns the package name of the first file, in name
-// order, that has one, as directive.Syntax names the package.
-func firstPackageClause(files map[string][]byte) string {
-	names := make([]string, 0, len(files))
-	for n := range files {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	fset := token.NewFileSet()
-	for _, n := range names {
-		if f, _ := parser.ParseFile(fset, n, files[n], parser.PackageClauseOnly); f != nil && f.Name != nil {
-			return f.Name.Name
-		}
-	}
-	return ""
-}
-
-func analyzePackageDir(dir, out, routesPkg string, extCounts map[string]int, typeOpts ...directive.TypesOption) (*directive.Package, []directive.Diagnostic, error) {
+func analyzePackageDir(dir, out string, extCounts map[string]int, typeOpts ...directive.TypesOption) (*directive.Package, []directive.Diagnostic, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, nil, err
@@ -302,19 +282,7 @@ func analyzePackageDir(dir, out, routesPkg string, extCounts map[string]int, typ
 		return nil, nil, nil
 	}
 
-	// vet before the package's first gen: its routes package is taken to be
-	// <package>routes (A8), named from these files as directive.Syntax and
-	// crossVet name the package.
-	if routesPkg == "" {
-		if name := firstPackageClause(files); name != "" {
-			routesPkg = name + "routes"
-		}
-	}
-
 	var opts []directive.SyntaxOption
-	if routesPkg != "" {
-		opts = append(opts, directive.WithRoutesPackage(routesPkg))
-	}
 	if extCounts != nil {
 		opts = append(opts, directive.WithExternalPermCounts(extCounts))
 	}

@@ -14,16 +14,27 @@ import (
 )
 
 // Guard is a fake: a session when Session is true, and the permissions in
-// Granted. Prepare accepts every route; Check refuses with ErrNoSession or
+// Granted, by the permission values themselves (A14). Prepare accepts every route; Check refuses with ErrNoSession or
 // ErrForbidden, and (A11) with ErrStale on a route with a Within window when
 // the last proof is older than it.
 type Guard struct {
 	Session bool
-	Granted map[string]bool
+	Granted map[handlers.Perm]bool
 	// ProofAge is how long ago the session's last proof was made (A11). A
 	// route whose Within is shorter than it is refused with ErrStale.
 	ProofAge time.Duration
 }
+
+// perm is the permission Perm returns.
+type perm struct{ key string }
+
+func (p *perm) Key() string { return p.key }
+
+// Perm returns a new permission with this key, for route tables a test
+// writes by hand (A14); a generated table carries the app's *access.Perm.
+// Each call returns a distinct value, so declare it once and use the
+// variable in both the table and Granted.
+func Perm(key string) handlers.Perm { return &perm{key: key} }
 
 var (
 	// ErrNoSession is returned when a non-public route is accessed without a session.

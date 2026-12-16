@@ -305,6 +305,13 @@ here needs to change for them.
 
 ### 6. A permission taken from another routes package (N9, N10)
 
+> **Superseded in v0.7.0** by [ADR 0010](0010-typed-route-permissions.md)
+> (A14): a route imports a permission declared elsewhere by its Go
+> variable, `//h:perm <Name> from <package>`
+> (`//h:perm PermTalksReview from apiroutes`). The `<key> from <package>`
+> form below is retired, and `routes/v1` permissions no longer carry
+> `from` or `alias`. This section stays as the record of v0.4.0.
+
 Today `//h:perm <key>` declares the permission in the route's package, and a
 key in two routes files stops the `permissions` generator. A route now
 takes a permission another package declares by naming that package:

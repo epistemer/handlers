@@ -42,8 +42,8 @@ func TestConformanceSchema(t *testing.T) {
 	}
 }
 
-// TestSchemaPermissionFrom checks the conditional on a permission entry:
-// with from, no var or text; without, both.
+// TestSchemaPermissionFrom checks a permission entry: key, var, text and
+// level, and (A14) no from or alias, which are retired.
 func TestSchemaPermissionFrom(t *testing.T) {
 	b, err := os.ReadFile("../../schema/routes.v1.json")
 	if err != nil {
@@ -59,10 +59,11 @@ func TestSchemaPermissionFrom(t *testing.T) {
 		ok    bool
 	}{
 		{`{"key":"a.b","var":"PermAB","text":"A B","level":"verified"}`, true},
-		{`{"key":"a.b","from":"apiroutes","level":"verified"}`, true},
 		{`{"key":"a.b","level":"verified"}`, false},
-		{`{"key":"a.b","from":"apiroutes","var":"PermAB","level":"verified"}`, false},
-		{`{"key":"a.b","from":"apiroutes","text":"A B","level":"verified"}`, false},
+		{`{"key":"a.b","var":"PermAB","level":"verified"}`, false},
+		{`{"key":"a.b","from":"apiroutes","level":"verified"}`, false},
+		{`{"key":"a.b","from":"apiroutes","var":"PermAB","text":"A B","level":"verified"}`, false},
+		{`{"key":"a.b","alias":"api","var":"PermAB","text":"A B","level":"verified"}`, false},
 	} {
 		var v any
 		if err := json.Unmarshal([]byte(tc.entry), &v); err != nil {

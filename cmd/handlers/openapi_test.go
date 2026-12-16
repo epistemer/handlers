@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -146,7 +147,7 @@ func TestOpenAPI72Rows(t *testing.T) {
 		{"public_x_auth.yaml", `GET /orders: x-auth on a public operation`},
 		{"x_auth_with_x_permission.yaml", `GET /orders: x-auth: session takes no x-permission`},
 		{"x_auth_invalid.yaml", `GET /orders: x-auth must be session`},
-		{"bad_x_permission.yaml", `GET /orders: x-permission "Bad" is not a key`},
+		{"bad_x_permission.yaml", `GET /orders: x-permission "Bad" is not a key; to import a permission, write "Bad from <import path>"`},
 		{"bad_x_route_key.yaml", `GET /orders: x-route-key "Bad" is not a key`},
 		{"dup_key.yaml", `POST /orders: key "list_orders" also from operationId "listOrders"`},
 		{"empty_x_label.yaml", `GET /orders/{id}: x-label is empty`},
@@ -275,41 +276,59 @@ paths:
 		return runBin(t, bin, tmpMod, "", cmdArgs...)
 	}
 
-	t.Run("bad_from_syntax", func(t *testing.T) {
-		spec := baseSpec + `  /orders:
+	// routesDoc writes a committed routes file for a routes package of the
+	// test module that declares one permission, as gen or openapi would
+	// before its Go exists.
+	routesDoc := func(t *testing.T, mod, dir, key, varName string) {
+		t.Helper()
+		doc := `{"domain":"routes/v1","producer":"handlers","source":"` + dir + `","package":{"name":"` + path.Base(dir) + `","dir":"` + dir + `","path":"example.com/test/` + dir + `"},"surface":"json","prefix":"/x","routes":[],"permissions":[{"key":"` + key + `","var":"` + varName + `","text":"Text","level":"verified"}]}`
+		p := filepath.Join(mod, filepath.FromSlash(dir), "zz_"+path.Base(dir)+".routes.json")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runIn := func(t *testing.T, tmpMod, specContent string, args ...string) (int, string, string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(tmpMod, "go.mod"), []byte("module example.com/test\n\ngo 1.26.0\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tmpMod, "spec.yaml"), []byte(specContent), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmdArgs := append([]string{"openapi", "-out", "out"}, args...)
+		cmdArgs = append(cmdArgs, "spec.yaml")
+		return runBin(t, bin, tmpMod, "", cmdArgs...)
+	}
+	op := func(perm string) string {
+		return baseSpec + `  /orders:
     get:
       operationId: listOrders
-      x-permission: orders.read from apiroutes extra
+      x-permission: ` + perm + `
       responses:
         "200": {description: ok}
 `
-		code, stdout, _ := runSpec(t, spec)
-		if code != 1 {
-			t.Fatalf("exit = %d, want 1", code)
-		}
-		want := `spec.yaml: GET /orders: x-permission: write "orders.read from <package>", with nothing after`
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout = %q, want %q", stdout, want)
-		}
-	})
+	}
 
-	t.Run("from_own_package", func(t *testing.T) {
-		spec := baseSpec + `  /orders:
-    get:
-      operationId: listOrders
-      x-permission: orders.read from apiroutes
-      responses:
-        "200": {description: ok}
-`
-		code, stdout, _ := runSpec(t, spec, "-package", "apiroutes")
-		if code != 1 {
-			t.Fatalf("exit = %d, want 1", code)
-		}
-		want := `spec.yaml: GET /orders: x-permission: apiroutes is this routes package; declare the permission here`
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout = %q, want %q", stdout, want)
-		}
-	})
+	for _, tc := range []struct{ name, perm, want string }{
+		{"retired_key_from", "orders.read from apiroutes", `spec.yaml: GET /orders: x-permission orders.read from apiroutes: import the permission by its Go variable: write "PermOrdersRead from <import path>"`},
+		{"retired_go_ref", "apiroutes.PermOrdersRead", `spec.yaml: GET /orders: x-permission apiroutes.PermOrdersRead: write "PermOrdersRead from <import path>"`},
+		{"import_extra_words", "PermOrdersRead from example.com/test/apiroutes extra", `spec.yaml: GET /orders: x-permission PermOrdersRead: write "PermOrdersRead from <import path>", with nothing after`},
+		{"own_package", "PermOrdersRead from example.com/test/out", `spec.yaml: GET /orders: x-permission PermOrdersRead from example.com/test/out: example.com/test/out is this package's routes package: write the permission's key`},
+		{"cant_be_loaded", "PermOrdersRead from example.com/test/nowhere", `spec.yaml: GET /orders: x-permission PermOrdersRead from example.com/test/nowhere: example.com/test/nowhere can't be loaded`},
+		{"not_declared", "PermOrdersGone from example.com/test/apiroutes", `spec.yaml: GET /orders: x-permission PermOrdersGone from example.com/test/apiroutes: example.com/test/apiroutes declares no permission PermOrdersGone`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmpMod := t.TempDir()
+			routesDoc(t, tmpMod, "apiroutes", "orders.read", "PermOrdersRead")
+			code, stdout, _ := runIn(t, tmpMod, op(tc.perm))
+			if code != 1 || !strings.Contains(stdout, tc.want) {
+				t.Errorf("x-permission %q = (%d, %q), want exit 1 and %q", tc.perm, code, stdout, tc.want)
+			}
+		})
+	}
 
 	t.Run("two_different_texts", func(t *testing.T) {
 		spec := baseSpec + `  /orders:
@@ -335,69 +354,35 @@ paths:
 		}
 	})
 
-	t.Run("declared_and_taken", func(t *testing.T) {
-		spec := baseSpec + `  /orders:
-    get:
-      operationId: listOrders
-      x-permission: orders.read
-      responses:
-        "200": {description: ok}
-  /orders/recent:
-    get:
-      operationId: recentOrders
-      x-permission: orders.read from otherroutes
-      responses:
-        "200": {description: ok}
-`
-		code, stdout, _ := runSpec(t, spec)
-		if code != 1 {
-			t.Fatalf("exit = %d, want 1", code)
+	// An imported permission is checked against the routes file of the
+	// package it's imported from, and the routes file records the import.
+	t.Run("imports_a_declared_permission", func(t *testing.T) {
+		tmpMod := t.TempDir()
+		routesDoc(t, tmpMod, "apiroutes", "orders.read", "PermOrdersRead")
+		code, stdout, stderr := runIn(t, tmpMod, op("PermOrdersRead from example.com/test/apiroutes"))
+		if code != 0 || stdout != "" {
+			t.Fatalf("exit = %d (stdout=%q stderr=%q), want 0 and no output", code, stdout, stderr)
 		}
-		want := `spec.yaml: GET /orders/recent: permission "orders.read" is declared in this package at GET /orders, so it can't be taken from otherroutes`
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout = %q, want %q", stdout, want)
+		b, err := os.ReadFile(filepath.Join(tmpMod, "out", "zz_out.routes.json"))
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
-
-	t.Run("taken_from_two_packages", func(t *testing.T) {
-		spec := baseSpec + `  /orders:
-    get:
-      operationId: listOrders
-      x-permission: orders.read from other1
-      responses:
-        "200": {description: ok}
-  /orders/recent:
-    get:
-      operationId: recentOrders
-      x-permission: orders.read from other2
-      responses:
-        "200": {description: ok}
-`
-		code, stdout, _ := runSpec(t, spec)
-		if code != 1 {
-			t.Fatalf("exit = %d, want 1", code)
+		var doc struct {
+			Routes []struct {
+				Permission   string `json:"permission"`
+				PermissionGo *struct {
+					Import, Alias, Name string
+				} `json:"permissionGo"`
+			} `json:"routes"`
+			Permissions []any `json:"permissions"`
 		}
-		want := `spec.yaml: GET /orders/recent: permission "orders.read" is taken from other1 at GET /orders, not other2`
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout = %q, want %q", stdout, want)
+		if err := json.Unmarshal(b, &doc); err != nil {
+			t.Fatal(err)
 		}
-	})
-
-	t.Run("valid_taken_no_warning", func(t *testing.T) {
-		spec := baseSpec + `  /orders:
-    get:
-      operationId: listOrders
-      x-permission: orders.read from apiroutes
-      responses:
-        "200": {description: ok}
-`
-		code, stdout, stderr := runSpec(t, spec)
-		if code != 0 {
-			t.Fatalf("exit = %d (stdout=%q stderr=%q)", code, stdout, stderr)
-		}
-		// A taken permission should not produce the "used by this operation only" warning!
-		if strings.Contains(stdout, "used by this operation only") {
-			t.Errorf("unexpected warning for taken permission: %q", stdout)
+		if len(doc.Routes) != 1 || doc.Routes[0].Permission != "" || doc.Routes[0].PermissionGo == nil ||
+			*doc.Routes[0].PermissionGo != (struct{ Import, Alias, Name string }{"example.com/test/apiroutes", "apiroutes", "PermOrdersRead"}) ||
+			len(doc.Permissions) != 0 {
+			t.Errorf("routes file = %s, want one route importing apiroutes.PermOrdersRead and no permissions", b)
 		}
 	})
 }
@@ -553,7 +538,7 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 		}
 		for _, want := range []string{
 			`key "api.list_orders" also at apiroutes/zz_apiroutes.routes.json:1`,
-			`permission "orders.read" is in apiroutes and admin; declare it in one and take it from there with "from <package>"`,
+			`permission "orders.read" is in apiroutes and admin; declare it in one and import it from there with "h:perm PermOrdersRead from <package>"`,
 		} {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("vet stdout missing %q\ngot:\n%s", want, stdout)

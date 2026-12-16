@@ -37,8 +37,10 @@
   "permissions": [
     {
       "key": "orders.manage",
-      "from": "func",
-      "level": "verified"
+      "from": "apiroutes",
+      "var": "PermOrdersManage",
+      "level": "verified",
+      "text": "Manage orders"
     }
   ]
 }

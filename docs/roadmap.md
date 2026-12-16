@@ -186,6 +186,14 @@ M3 and M4 are independent and can run side by side.
 | ☑ | W1.3 | `authguard`: `auth.Within` and `WithAPIKeys` (F56, A13) | M | Attack-case tests (a key on a session route, a revoked key, a stale proof, a wrong-key flood, a store that is down) |
 | ☑ | W1.4 | Release v0.6.0 with `authguard`, `openapi` and `cmd`; the skill | S | Tags checked through the proxy |
 
+## Typed route permissions (v0.7.0)
+
+| ✓ | ID | Item | Size | Done when |
+|---|----|------|------|-----------|
+| ☑ | T1.1 | `Route.Permission` is the permission value (`handlers.Perm`, A14); the routes generator writes the variable; `Mount`, `authguard` and `handlerstest` take it | M | Generator goldens hold variables; `authguard` refuses a non-`*access.Perm` |
+| ☑ | T1.2 | `//h:perm <Name> from <package>`: one form to import a permission declared in another routes package or in business code, resolved and checked by `gen`, `vet` and the language server; A7's `<key> from <package>` retired (breaking); `routes/v1` `package.path`, `permissionGo` | M | Types cases for each refusal; the toy shop's orders and cancel routes import one each, end to end |
+| ☐ | T1.3 | Release v0.7.0; the nested modules require it | S | Tags checked through the proxy |
+
 ## After v0.1.0 (backlog)
 
 1. Breadcrumbs from a `parent` directive.

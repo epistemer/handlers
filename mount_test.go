@@ -29,3 +29,24 @@ func TestMountRefusesAnInvalidWithin(t *testing.T) {
 		})
 	}
 }
+
+// A14: a Permission route carries its permission, and no other route
+// carries one; a table that breaks this is stopped at registration.
+func TestMountRefusesAMissingOrStrayPermission(t *testing.T) {
+	p := permOf("orders.manage")
+	for name, rt := range map[string]handlers.Route{
+		"permission without one": {Key: "k", Method: "GET", Pattern: "/k", Auth: handlers.Permission},
+		"session with one":       {Key: "k", Method: "GET", Pattern: "/k", Auth: handlers.Session, Permission: p},
+		"public with one":        {Key: "k", Method: "GET", Pattern: "/k", Auth: handlers.Public, Permission: p},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("registration didn't panic")
+				}
+			}()
+			m := handlers.NewMount(http.NewServeMux(), []handlers.Route{rt}, handlerstest.Guard{})
+			m.Handle(0, func(http.ResponseWriter, *http.Request) error { return nil })
+		})
+	}
+}

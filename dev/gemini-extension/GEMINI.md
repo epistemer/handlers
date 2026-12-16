@@ -29,9 +29,14 @@ Directives are `//h:<name>` or `//h:<name> <value>` (no space after `//`):
 - `//h:auth <level>` — `public`, `session`, or `unverified` (default: route
   permission at `Verified`).
 - `//h:perm <key>` — permission key (only when `auth` is default or `unverified`);
-  `//h:perm <key> <text>` gives the permission its text; `//h:perm <key> from
-  <package>` takes a permission another routes package declares (nothing may
-  follow the package).
+  `//h:perm <key> <text>` gives the permission its text;
+  `//h:perm <Name> from <package>` (v0.7.0) imports a permission declared
+  elsewhere: `<Name>` is an exported `*access.Perm` variable (a routes
+  package's `PermOrdersRead`, or one business code declares) of a package the
+  handler's file imports (blank if that is its only use); nothing may follow
+  it, and no `//h:auth unverified`. The v0.4.0 `<key> from <package>` form is
+  retired. The route table carries the permission value itself
+  (`Route.Permission` is a `handlers.Perm`).
 - `//h:body <size>` — the route's own body limit, as `20MiB` (not on `GET`).
 - `//h:view [true]` — mark route as a view page.
 - `//h:search [true]` — include route in search.
