@@ -1,6 +1,6 @@
 ---
 name: handlers
-description: How to use handlers (github.com/epistemer/handlers), neozp's route package, with //h: directives for admin pages, OpenAPI 3.0.x specs for JSON APIs, genx generators (routes, labels, permissions), authguard, the openapi adapter, Table.Search, handlerstest, and editor/agent tools. Use it when writing or checking //h: route directives, setting up genx.yaml with handlers gen/openapi/vet, wiring adminroutes.Register or apiroutes.Mount with authguard and oapi-codegen, handling handlers errors (ErrBadParam, ErrNotFound, ErrTooLarge, ErrInvalidRequest, ErrInvalidField, ErrPanic), recovering panics, redirecting with or without htmx, rendering error pages or carrying a flash message across a redirect (handlers/middleware: Recover, Redirect, HTMX, Boosted, ErrorPage, Flash), sharing a permission between routes packages (//h:perm <key> from <package>) or giving one its text, implementing route search with Table.Search (Hit.Link) or reaching a route with parameters through Table.Link and a parameter's source (//h:param <name> from <key>, Param.Kind), testing routes with handlerstest and authtest, or configuring handlers lsp and hooks.
+description: How to use handlers (github.com/epistemer/handlers), neozp's route package, with //h: directives for admin pages, OpenAPI 3.0.x specs for JSON APIs, genx generators (routes, labels, permissions), authguard, the openapi adapter, Table.Search, handlerstest, and editor/agent tools. Use it when writing or checking //h: route directives, setting up genx.yaml with handlers gen/openapi/vet, wiring adminroutes.Register or apiroutes.Mount with authguard and oapi-codegen, handling handlers errors (ErrBadParam, ErrNotFound, ErrTooLarge, ErrInvalidRequest, ErrInvalidField, ErrPanic), recovering panics, redirecting with or without htmx, rendering error pages or carrying a flash message across a redirect (handlers/middleware: Recover, Redirect, HTMX, Boosted, ErrorPage, Flash), sharing a permission between routes packages (//h:perm <key> from <package>), naming a permission the app declares in Go (//h:perm <package>.<Name>) or giving one its text, implementing route search with Table.Search (Hit.Link) or reaching a route with parameters through Table.Link and a parameter's source (//h:param <name> from <key>, Param.Kind), testing routes with handlerstest and authtest, or configuring handlers lsp and hooks.
 ---
 
 # Using handlers
@@ -324,8 +324,21 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   committed routes file, or `<package>routes` before its first `gen`. Nothing is generated for a reference, and a binary that
   mounts the taking package must link the declaring one, or `Register`
   panics with authguard's `permission "<p>" isn't declared`.
+- **A permission the app declares in Go** (v0.7.0, A14):
+  `//h:perm shop.CancelOrders` names an exported `*access.Perm` variable of
+  a package the handler's file imports. Its key, text and level are the
+  declaration's: nothing may follow it, and no `//h:auth unverified`.
+  Nothing is generated for it; the route table carries that variable.
+  Not in `x-permission`.
+- **The route table carries the permission itself** (v0.7.0, A14):
+  `Route.Permission` is a `handlers.Perm` (`Key() string`), the generated
+  `Perm<Key>` variable, the declaring routes package's
+  (`apiroutes.PermOrdersRead`) or the Go one, so grants, checks and routes
+  meet at one Go value. Compare it with `==`, never by key. Routes
+  packages that take permissions from each other in a circle are an error.
 - `authguard.New(a, ac)` panics if `a` or `ac` is nil. `Prepare` fails if
-  any `Permission` route's key is not declared in `access.Permissions()`.
+  any `Permission` route's permission isn't an `*access.Perm` that
+  `access.Permissions()` holds.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, and refuses `Public`. Refusals (`ErrNoSession` 401,
   `ErrNotVerified`/`ErrStale`/`ErrForbidden` 403) flow to the error writer.
@@ -412,7 +425,9 @@ link. ui's `ui/palette` does all of this for a command palette.
 
 ## Testing
 
-- `handlerstest.Guard{Session: true, Granted: map[string]bool{"orders.manage": true}}`
+- `handlerstest.Guard{Session: true, Granted: map[handlers.Perm]bool{adminroutes.PermOrdersManage: true}}`
+  (v0.7.0: keyed by the permission value; `handlerstest.Perm("k")` makes one
+  for a table without auth)
   is a fake `handlers.Guard` returning `handlerstest.ErrNoSession` (401) or
   `handlerstest.ErrForbidden` (403).
 - `handlerstest.AssertPublic(t, adminroutes.Routes, "sign_in", ...)` fails

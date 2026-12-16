@@ -300,7 +300,6 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error {
 //h:method GET
 //h:path /orders/{id}
 //h:desc Order detail
-//h:perm orders.manage Manage orders
 //h:view
 //h:param id from orders.list label Order ID
 func (h *H) Order(w http.ResponseWriter, r *http.Request, id ids.OrderID) error {
@@ -344,7 +343,7 @@ func (h *H) Order(w http.ResponseWriter, r *http.Request, id ids.OrderID) error 
 //h:method POST
 //h:path /orders/{id}/cancel
 //h:desc Cancel order
-//h:perm orders.manage Manage orders
+//h:perm shop.CancelOrders
 //h:body 20MiB
 //h:param id label Order ID
 func (h *H) OrderCancel(w http.ResponseWriter, r *http.Request, id ids.OrderID) error {

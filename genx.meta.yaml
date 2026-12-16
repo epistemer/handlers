@@ -65,7 +65,54 @@ generators:
           | if .lit != "" then .parts + [{is_lit: true, lit: .lit}] else .parts end
         end;
 
-      .["routes/v1"][]
+      # A14: the Go expression of a route's permission, and the package it
+      # imports for it: the routes package's own variable, the variable of
+      # the routes package it takes the permission from, or a permission a
+      # Go package declares.
+      def perm_ref($doc; $all):
+        . as $r
+        | if ($r.permissionGo // null) != null then
+            {expr: "\($r.permissionGo.alias).\($r.permissionGo.name)", pkg: {alias: $r.permissionGo.alias, path: $r.permissionGo.import}}
+          elif ($r.permission // "") == "" then
+            {expr: "", pkg: null}
+          else
+            ([ $doc.permissions[] | select(.key == $r.permission) ] | first) as $p
+            | if $p == null then error("routes: \($doc.package.dir): \($r.key) names permission \($r.permission), which isn't in permissions")
+              elif ($p.from // "") == "" then {expr: $p.var, pkg: null}
+              else
+                ([ $all[] | select(.package.name == $p.from) ] | first) as $t
+                | if $t == null then error("routes: \($doc.package.dir): permission \($p.key) is taken from \($p.from), which no routes file declares")
+                  elif ($t.package.path // "") == "" then error("routes: \($doc.package.dir): permission \($p.key) is taken from \($p.from), whose routes file has no package path: run handlers gen or handlers openapi on it again")
+                  else
+                    ([ $t.permissions[] | select(.key == $p.key and ((.from // "") == "")) ] | first) as $d
+                    | if $d == null then error("permission \"\($p.key)\" in \($doc.package.dir): \($p.from) doesn't declare it")
+                      else ($p.alias // $p.from) as $a | {expr: "\($a).\($d.var)", pkg: {alias: $a, path: $t.package.path}}
+                      end
+                  end
+              end
+          end;
+
+      # A14: a routes package imports the routes packages it takes
+      # permissions from, so takes must not go round in a circle.
+      def takes_graph($docs):
+        reduce ($docs[] | .package.name as $n | (.permissions[]? | select((.from // "") != "") | {a: $n, b: .from})) as $e
+          ({}; .[$e.a] = ((.[$e.a] // []) + [$e.b] | unique));
+
+      def reach($g; $start):
+        {seen: [], todo: ($g[$start] // [])}
+        | until(.todo == [];
+            .todo[0] as $x
+            | .todo |= .[1:]
+            | if (.seen | index($x)) != null then . else .seen += [$x] | .todo += ($g[$x] // []) end)
+        | .seen;
+
+      .["routes/v1"] as $all
+      | takes_graph($all) as $g
+      | ([ $all[] | .package.name | select(. as $n | reach($g; $n) | index($n) != null) ] | sort | first // null) as $circle
+      | if $circle != null then
+          error("routes: \($circle) takes a permission from a routes package that takes one back from it: declare the permissions they share in one of them, or in Go")
+        else . end
+      | $all[]
       | . as $doc
       | [.routes | to_entries[] | .key as $ri | .value as $r |
           [ $r.params | to_entries[] | {
@@ -91,7 +138,7 @@ generators:
               name: $r.name,
               var: $r.var,
               auth_const: ($r.auth | auth_const),
-              permission: ($r.permission // ""),
+              permission: ($r | perm_ref($doc; $all) | .expr),
               view: $r.view,
               search: $r.search,
               max_body: ($r.maxBody // 0),
@@ -108,7 +155,9 @@ generators:
           surface_const: ($doc.surface | surface_const),
           has_time: ([ $doc.routes[] | select((.withinSeconds // 0) > 0) ] | length) > 0,
           has_strconv: ([ $doc.routes[].params[] | select(.parse == "bool" or (.parse | startswith("int")) or (.parse | startswith("uint"))) ] | length) > 0,
-          imports: ([ $doc.routes[].params[] | select(.import != "") | {alias: .alias, path: .import} ] | unique_by(.path) | sort_by(.path)),
+          imports: (([ $doc.routes[].params[] | select(.import != "") | {alias: .alias, path: .import} ]
+                     + [ $doc.routes[] | perm_ref($doc; $all) | .pkg | select(. != null) ])
+                    | unique_by(.path) | sort_by(.path)),
           routes: $routes
         }
     out: '"\(.package.dir)/zz_\(.package.name)_routes.go"'
@@ -123,7 +172,7 @@ generators:
       | {
           domain: "labels/v1",
           producer: "handlers",
-          package: .package,
+          package: (.package | {name, dir}),
           labels: [
             .routes[] as $r
             | {key: ("route." + $r.key), text: $r.text, var: $r.var, path: ("route." + $r.key)},

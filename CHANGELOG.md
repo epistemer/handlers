@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - v0.7.0
+
+Decided by epistemer on 2026-12-16. The design is
+[ADR 0010](docs/adr/0010-typed-route-permissions.md).
+
+### Changed
+- **Breaking:** `Route.Permission` is a `handlers.Perm` (`Key() string`),
+  the permission itself, not its key (A14). `*access.Perm` implements it;
+  the root module still doesn't require auth. The routes generator writes
+  the permission's variable: the generated one, the variable of the routes
+  package it is taken from, or one a Go package declares.
+- **Breaking:** `handlerstest.Guard.Granted` is a `map[handlers.Perm]bool`;
+  `handlerstest.Perm(key)` makes a permission for tests without auth.
+- `authguard` checks the route's `*access.Perm` by identity and refuses, at
+  registration, any other value or one `access` doesn't declare.
+
+### Added
+- `//h:perm <package>.<Name>`: a route's permission is an exported
+  `*access.Perm` variable a Go package declares, checked by `gen`, `vet`
+  and the language server. Refused in `x-permission`.
+- `routes/v1`: `package.path`, a route's `permissionGo` and a taken
+  permission's `alias`, in the schema, the rules and the conformance files.
+- `Mount` panics when a route's `Auth` and `Permission` disagree.
+- The routes generator refuses routes packages that take permissions from
+  each other in a circle (they would import each other).
+- The toy shop's cancel route uses a permission the shop declares in Go, and
+  its order page has its own permission by default.
+
 ## [v0.6.0] - 2026-12-02
 
 Decided by epistemer on 2026-12-02 (neozp D13): Confab's F52, F37 and the

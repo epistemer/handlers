@@ -416,6 +416,22 @@ func TestParsePerm(t *testing.T) {
 			prefix: "x-permission",
 			want:   directive.PermValue{Key: "orders.manage", From: "apiroutes"},
 		},
+		// A14: a permission declared in Go.
+		{
+			in:     "shop.CancelOrders",
+			prefix: "h:perm",
+			want:   directive.PermValue{Go: "shop.CancelOrders"},
+		},
+		{
+			in:     "shop.CancelOrders Cancel orders",
+			prefix: "h:perm",
+			errMsg: `h:perm: shop.CancelOrders is declared in Go, with its text: write nothing after it`,
+		},
+		{
+			in:     "shop.CancelOrders",
+			prefix: "x-permission",
+			errMsg: `x-permission "shop.CancelOrders" is a Go name: an OpenAPI file names a permission by its key`,
+		},
 	}
 
 	for _, tc := range cases {
@@ -456,6 +472,29 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 		want := `handlers.go:9:1: h:perm: adminroutes is this routes package; declare the permission here`
 		if errs[0].String() != want {
 			t.Fatalf("err = %q, want %q", errs[0].String(), want)
+		}
+	})
+
+	t.Run("go_with_unverified", func(t *testing.T) {
+		src := header + `
+//h:key orders.list
+//h:method GET
+//h:path /orders
+//h:desc Orders
+//h:perm shop.ListOrders
+//h:auth unverified
+func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
+`
+		_, diags := directive.Syntax(map[string][]byte{"handlers.go": []byte(src)})
+		var errs []string
+		for _, d := range diags {
+			if d.Severity == directive.Error {
+				errs = append(errs, d.String())
+			}
+		}
+		want := `handlers.go:9:1: h:perm shop.ListOrders: its level is set where it is declared, not by h:auth unverified`
+		if len(errs) != 1 || errs[0] != want {
+			t.Fatalf("errs = %q, want [%q]", errs, want)
 		}
 	})
 

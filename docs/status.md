@@ -3,6 +3,29 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-16 — v0.7.0 (in review): the route table carries the permission
+
+- **Asked by you:** handlers that each get their own typed permission by
+  default, with directives only to share one, opt out, or import one already
+  declared; the typed permission gates its route, hides links to it, is
+  searchable at run time and is usable anywhere in app code. Everything but
+  the typed value in the route table and the import of a permission declared
+  in Go was already there.
+- **Landed** (pull request, not merged): A14,
+  [ADR 0010](adr/0010-typed-route-permissions.md). `Route.Permission` is a
+  `handlers.Perm`; the routes generator writes the variable;
+  `//h:perm <package>.<Name>`; `routes/v1` `package.path`, `permissionGo` and
+  `alias`; `Mount`, `authguard` and `handlerstest` take the value.
+- **Decided for you (defaults):** an interface in the root so it keeps no
+  auth dependency; the Go form's qualifier is an import of the handler's file,
+  as in Go code; the Go form isn't allowed in `x-permission` or with
+  `unverified` (the declaration sets the level); key sharing and `from` stay;
+  routes packages that take from each other in a circle are an error;
+  `handlerstest.Perm` returns a fresh value per call.
+- **Next:** a cross-model review; then v0.7.0 and the nested modules'
+  requires (T1.3).
+- **Waiting on you:** the review on your computer, then the tags.
+
 ## 2026-12-02 — v0.6.0: a fresh-proof window, links that aren't errors yet, API keys
 
 - **Asked by you:** neozp D13 (2026-12-02): Confab's F52, F37 and the handlers

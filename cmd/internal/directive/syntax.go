@@ -595,6 +595,8 @@ func validateDirectives(lines []parsedLine, fn *ast.FuncDecl, funcPos token.Posi
 				rec.route.Perm = pv.Key
 				rec.route.PermText = pv.Text
 				rec.route.PermFrom = pv.From
+				rec.route.PermGo = pv.Go
+				rec.route.PermPos = l.pos
 			}
 
 		case "view":
@@ -711,6 +713,15 @@ func validateDirectives(lines []parsedLine, fn *ast.FuncDecl, funcPos token.Posi
 			Pos:      rec.permPos,
 			Severity: Error,
 			Message:  fmt.Sprintf("h:perm needs a permission route, not auth %s", rec.route.Auth),
+		})
+	}
+
+	if rec.permValid && rec.route.PermGo != "" && rec.route.Auth == "unverified" {
+		// A14: a permission declared in Go carries its own level.
+		diags = append(diags, Diagnostic{
+			Pos:      rec.permPos,
+			Severity: Error,
+			Message:  fmt.Sprintf("h:perm %s: its level is set where it is declared, not by h:auth unverified", rec.route.PermGo),
 		})
 	}
 
@@ -987,6 +998,10 @@ func checkPackageRoutes(recs []routeRec, cfg syntaxConfig) []Diagnostic {
 		var fromPkg string
 		var text string
 
+		if r.permValid && r.route.PermGo != "" {
+			// A14: declared in Go, with its text and level; Types checks it.
+			continue
+		}
 		if r.permValid {
 			permKey = r.route.Perm
 			permPos = r.permPos
@@ -1095,7 +1110,7 @@ func checkPackageRoutes(recs []routeRec, cfg syntaxConfig) []Diagnostic {
 		if !r.permValid || r.route.Auth == "public" || r.route.Auth == "session" {
 			continue
 		}
-		if r.route.PermFrom != "" {
+		if r.route.PermFrom != "" || r.route.PermGo != "" {
 			continue
 		}
 		ext := 0

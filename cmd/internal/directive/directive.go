@@ -53,15 +53,22 @@ type Param struct {
 
 // Route describes a validated handler method and its directives.
 type Route struct {
-	Handler      string // method name
-	Key          string
-	Method       string
-	Path         string
-	Desc         string
-	Auth         string // "", "public", "session", "unverified"
-	Perm         string // "" when not given
-	PermText     string // "" when not given
-	PermFrom     string // "" when not given
+	Handler  string // method name
+	Key      string
+	Method   string
+	Path     string
+	Desc     string
+	Auth     string // "", "public", "session", "unverified"
+	Perm     string // "" when not given
+	PermText string // "" when not given
+	PermFrom string // "" when not given
+	// PermGo is h:perm's Go form, <package>.<Name> (A14): a permission a Go
+	// package declares, which the route imports. Types resolves it into
+	// PermImport and PermPkgName; "" when not given.
+	PermGo       string
+	PermImport   string
+	PermPkgName  string
+	PermPos      token.Position // the h:perm line; zero when not given
 	View, Search bool
 	MaxBody      int64          // bytes; 0 when not given
 	Within       time.Duration  // h:within (A11); 0 when not given
@@ -138,13 +145,24 @@ type PermValue struct {
 	Key  string
 	Text string
 	From string
+	// Go is the Go form, <package>.<Name> (A14), set instead of Key.
+	Go string
 }
+
+// goRefPattern is h:perm's Go form (A14): a package name, a dot and an
+// exported name. A key can't match it, since a key's segments don't start
+// with a capital letter.
+var goRefPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Z][A-Za-z0-9_]*$`)
+
+// IsGoRef reports whether s is h:perm's Go form, <package>.<Name> (A14).
+func IsGoRef(s string) bool { return goRefPattern.MatchString(s) }
 
 // ParsePerm parses s according to the grammar:
 //
 //	<key>
 //	<key> <text>
 //	<key> from <package>
+//	<package>.<Name>        (A14, h:perm only)
 //
 // prefix is "h:perm" or "x-permission".
 // If invalid, it returns a non-empty diagnostic message.
@@ -158,6 +176,15 @@ func ParsePerm(s, prefix string) (PermValue, string) {
 	}
 	fields := strings.Fields(s)
 	key := fields[0]
+	if IsGoRef(key) {
+		if prefix != "h:perm" {
+			return PermValue{}, fmt.Sprintf("%s %q is a Go name: an OpenAPI file names a permission by its key", prefix, key)
+		}
+		if len(fields) > 1 {
+			return PermValue{}, fmt.Sprintf("h:perm: %s is declared in Go, with its text: write nothing after it", key)
+		}
+		return PermValue{Go: key}, ""
+	}
 	if !IsValidKey(key) {
 		if prefix == "h:perm" {
 			return PermValue{}, fmt.Sprintf("%s: %q is not a key", prefix, key)

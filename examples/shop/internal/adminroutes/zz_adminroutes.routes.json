@@ -4,7 +4,8 @@
   "source": "internal/admin",
   "package": {
     "name": "adminroutes",
-    "dir": "internal/adminroutes"
+    "dir": "internal/adminroutes",
+    "path": "github.com/epistemer/handlers/examples/shop/internal/adminroutes"
   },
   "surface": "html",
   "prefix": "/admin",
@@ -131,7 +132,7 @@
           "from": "orders.list"
         }
       ],
-      "permission": "orders.manage"
+      "permission": "orders.detail"
     },
     {
       "key": "orders.cancel",
@@ -156,7 +157,11 @@
           "alias": "ids"
         }
       ],
-      "permission": "orders.manage",
+      "permissionGo": {
+        "import": "github.com/epistemer/handlers/examples/shop/internal/shop",
+        "alias": "shop",
+        "name": "CancelOrders"
+      },
       "maxBody": 20971520
     },
     {
@@ -176,12 +181,13 @@
     {
       "key": "orders.read",
       "from": "apiroutes",
+      "alias": "apiroutes",
       "level": "verified"
     },
     {
-      "key": "orders.manage",
-      "var": "PermOrdersManage",
-      "text": "Manage orders",
+      "key": "orders.detail",
+      "var": "PermOrdersDetail",
+      "text": "Order detail",
       "level": "verified"
     }
   ]

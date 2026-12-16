@@ -309,7 +309,7 @@ func (k *keyGuard) check(r *http.Request, rt handlers.Route, p *access.Perm, ac 
 // closure doesn't keep r). It counts no try and records nothing as used. A
 // request that already passed Check answers from the key it was admitted
 // with.
-func (k *keyGuard) admit(r *http.Request, ac *access.Access, perm func(string) (*access.Perm, bool)) func(handlers.Route) bool {
+func (k *keyGuard) admit(r *http.Request, ac *access.Access, perm func(handlers.Perm) (*access.Perm, bool)) func(handlers.Route) bool {
 	ctx := r.Context()
 	_, hasSession := auth.From(ctx)
 	surrogate := r.Clone(ctx) // headers and client, for the closure to use without r

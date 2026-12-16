@@ -46,13 +46,14 @@ go tool handlers vet -strict ./...
    //h:method POST
    //h:path /orders/{id}/refund
    //h:desc Refund order
-   //h:perm orders.manage
    //h:param id label Order ID
    func (h *H) OrderRefund(w http.ResponseWriter, r *http.Request, id ids.OrderID) error {
    	// implement after generating if you want to use adminroutes.L10nOrderRefund or URL builders
    	return nil
    }
    ```
+
+   The route gets its own permission, `adminroutes.PermOrdersRefund`, which `zz_adminroutes_permissions.go` declares and the route table carries. To change that, add one `//h:perm` line: `//h:perm orders.manage` shares a permission with the other routes that name it, `//h:perm shop.CancelOrders` uses a permission the shop declares in Go (`internal/shop`), and `//h:auth public` or `//h:auth session` asks for none.
 
 2. **Run `go tool genx`** from `examples/shop`:
 

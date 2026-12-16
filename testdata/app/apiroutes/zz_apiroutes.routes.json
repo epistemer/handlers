@@ -4,7 +4,8 @@
   "source": "api/openapi.yaml",
   "package": {
     "name": "apiroutes",
-    "dir": "apiroutes"
+    "dir": "apiroutes",
+    "path": "app/apiroutes"
   },
   "surface": "json",
   "prefix": "/api/v1",

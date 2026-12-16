@@ -188,8 +188,8 @@ func TestSearch(t *testing.T) {
 
 	rHome := handlers.Route{Key: "tbltest.home", Auth: handlers.Public, Searchable: true}
 	rSettings := handlers.Route{Key: "tbltest.settings", Auth: handlers.Session, Searchable: true}
-	rBilling := handlers.Route{Key: "tbltest.billing", Auth: handlers.Permission, Permission: "perm.billing", Searchable: true}
-	rOrders := handlers.Route{Key: "tbltest.orders", Auth: handlers.Permission, Permission: "perm.orders", Searchable: true}
+	rBilling := handlers.Route{Key: "tbltest.billing", Auth: handlers.Permission, Permission: permOf("perm.billing"), Searchable: true}
+	rOrders := handlers.Route{Key: "tbltest.orders", Auth: handlers.Permission, Permission: permOf("perm.orders"), Searchable: true}
 	rHidden := handlers.Route{Key: "tbltest.hidden", Auth: handlers.Public, Searchable: false}
 	rSearchable := handlers.Route{Key: "tbltest.searchable", Auth: handlers.Public, Searchable: true}
 	rAccount := handlers.Route{Key: "tbltest.account", Auth: handlers.Public, Searchable: true}
@@ -336,7 +336,7 @@ func TestSearch(t *testing.T) {
 		// Session with grant for perm.billing
 		gBilling := handlerstest.Guard{
 			Session: true,
-			Granted: map[string]bool{"perm.billing": true},
+			Granted: map[handlers.Perm]bool{permOf("perm.billing"): true},
 		}
 		hits, err = tbl.Search(reqEN, gBilling, tr, handlers.Query{})
 		if err != nil {
@@ -423,9 +423,9 @@ func TestSearch(t *testing.T) {
 func BenchmarkSearch(b *testing.B) {
 	// 300 routes: 100 public, 100 session, 100 permission with 10 permissions
 	allRoutes := make([]handlers.Route, 0, 300)
-	granted := make(map[string]bool, 10)
+	granted := make(map[handlers.Perm]bool, 10)
 	for i := 0; i < 10; i++ {
-		granted[fmt.Sprintf("bench.perm.%d", i)] = true
+		granted[permOf(fmt.Sprintf("bench.perm.%d", i))] = true
 	}
 
 	for i := 0; i < 100; i++ {
@@ -446,7 +446,7 @@ func BenchmarkSearch(b *testing.B) {
 		allRoutes = append(allRoutes, handlers.Route{
 			Key:        fmt.Sprintf("tblbench.perm.%03d", i),
 			Auth:       handlers.Permission,
-			Permission: fmt.Sprintf("bench.perm.%d", i%10),
+			Permission: permOf(fmt.Sprintf("bench.perm.%d", i%10)),
 			Searchable: true,
 		})
 	}

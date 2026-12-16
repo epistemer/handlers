@@ -82,6 +82,7 @@ func runOpenAPI(args []string, stdout, stderr io.Writer) int {
 
 	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel, cfg.pkgName)
 	doc, diags := analyzeOpenAPI(spec, cfg.sourceRel, cfg.pkgName, cfg.outRel, *keyPrefix, extCounts)
+	doc.Package.Path = directive.ImportPath(cfg.absOutDir)
 
 	hasError := false
 	for _, d := range diags {
@@ -310,6 +311,21 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 	}
 	permTracks := make(map[string]*openAPIPermTrack)
 	var takenOccurs []openAPITakenOccur
+	// A14: the alias the routes package imports a permission's package by.
+	takenAliases := make(map[string]string)
+	usedAliases := maps.Clone(reservedAliases)
+	takenAlias := func(from string) string {
+		if a, ok := takenAliases[from]; ok {
+			return a
+		}
+		a := from
+		for n := 2; usedAliases[a]; n++ {
+			a = fmt.Sprintf("%s%d", from, n)
+		}
+		usedAliases[a] = true
+		takenAliases[from] = a
+		return a
+	}
 
 	for _, info := range ops {
 		if info.auth == "permission" && info.permKey != "" {
@@ -333,7 +349,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 					pt.takenPkg = info.permFrom
 					pt.takenLoc = info.loc
 				}
-				pb.addTaken(info.permKey, info.permFrom, false)
+				pb.addTaken(info.permKey, info.permFrom, takenAlias(info.permFrom), false)
 			} else {
 				pt.declCount++
 				if !pt.hasDecl {

@@ -4,7 +4,8 @@
   "source": "clean",
   "package": {
     "name": "cleanroutes",
-    "dir": "cleanroutes"
+    "dir": "cleanroutes",
+    "path": "toy/cleanroutes"
   },
   "surface": "html",
   "prefix": "",

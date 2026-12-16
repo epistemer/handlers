@@ -7,7 +7,9 @@ import (
 	strconv "strconv"
 
 	handlers "github.com/epistemer/handlers"
+	apiroutes "github.com/epistemer/handlers/examples/shop/apiroutes"
 	ids "github.com/epistemer/handlers/examples/shop/internal/ids"
+	shop "github.com/epistemer/handlers/examples/shop/internal/shop"
 )
 
 // Prefix is the mount prefix for this package's routes.
@@ -91,7 +93,7 @@ var Routes = []handlers.Route{
 		Pattern:    "/orders",
 		Surface:    handlers.HTML,
 		Auth:       handlers.Permission,
-		Permission: "orders.read",
+		Permission: apiroutes.PermOrdersRead,
 		Label:      L10nOrders,
 		View:       true,
 		Searchable: true,
@@ -103,7 +105,7 @@ var Routes = []handlers.Route{
 		Pattern:    "/orders/{id}",
 		Surface:    handlers.HTML,
 		Auth:       handlers.Permission,
-		Permission: "orders.manage",
+		Permission: PermOrdersDetail,
 		Label:      L10nOrder,
 		View:       true,
 		Searchable: false,
@@ -118,7 +120,7 @@ var Routes = []handlers.Route{
 		Pattern:    "/orders/{id}/cancel",
 		Surface:    handlers.HTML,
 		Auth:       handlers.Permission,
-		Permission: "orders.manage",
+		Permission: shop.CancelOrders,
 		Label:      L10nOrderCancel,
 		View:       false,
 		Searchable: false,

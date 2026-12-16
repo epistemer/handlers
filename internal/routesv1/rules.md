@@ -17,7 +17,9 @@ the JSON path: `domain`, `package.name`, `routes[2].params[0].kind`,
 - `source`: non-empty string: the handler package's directory (html) or the spec's path
   (json), relative to the module root, so `handlers vet` can pair a package with its file.
 - `package`: object with `name` (a Go identifier, not `_`) and `dir` (non-empty, slash-separated,
-  relative, clean: `.` or no `.`/`..` elements, no leading or trailing `/`, no `//`).
+  relative, clean: `.` or no `.`/`..` elements, no leading or trailing `/`, no `//`). (A14)
+  Optional `path`: the routes package's import path (non-empty, no spaces or backslashes, no
+  leading or trailing `/`), which a package that takes a permission from it imports.
 - `surface`: "html" or "json". Anything else: `unknown surface "x"` (fail closed).
 - `prefix`: "" or starts with "/" and doesn't end with "/", no "//", no "{".
 - `routes`: array of route objects (may be empty). `permissions`: array (may be empty).
@@ -31,8 +33,11 @@ Route: required key, method, pattern, name, var, text, auth, view, search, param
   generator writes it).
 - `name`: an exported Go identifier. `var`: a Go identifier starting with `L10n`.
 - `text`: non-empty. `auth`: public, session or permission; anything else: `unknown auth "x"`.
-- `permission`: required and non-empty when auth is permission; must be absent when auth is
-  public or session.
+- `permission`: required and non-empty when auth is permission, unless `permissionGo` is
+  given; must be absent when auth is public or session.
+- (A14) `permissionGo`: optional object, a permission a Go package declares, in place of
+  `permission`: `import` (non-empty), `alias` (a Go identifier, not `_`) and `name` (an
+  exported Go identifier). Must be absent with `permission` and when auth isn't permission.
 - `view`, `search`: booleans. `entity`: optional non-empty string; (A9) no longer written, and generators ignore it. `maxBody`: optional
   integer, at least 1; must be absent when method is GET. `withinSeconds` (A11): optional integer from 1 to 86400, absent
   when auth is public. `operation`: optional
@@ -45,7 +50,7 @@ Route: required key, method, pattern, name, var, text, auth, view, search, param
   uint8 uint16 uint32 uint64 (the underlying type's width); `kind` segment or rest; `label` non-empty.
   (A9) Optional `from`: a non-empty string, the key of the param's source.
 
-Permission: required key, level. Optional `from` (a package name: a Go identifier, not `_`, not the document's own package name). Without `from`, required `var` (a Go identifier starting with `Perm`) and `text` (non-empty). With `from`, `var` and `text` must be absent; `level` verified or unverified.
+Permission: required key, level. Optional `from` (a package name: a Go identifier, not `_`, not the document's own package name), and with it (A14) an optional `alias` (a Go identifier, not `_`; the name the routes package imports `from`'s package by, `from` when absent). Without `from`, required `var` (a Go identifier starting with `Perm`) and `text` (non-empty). With `from`, `var` and `text` must be absent; `level` verified or unverified.
 
 ## Rules across fields
 
@@ -70,7 +75,8 @@ Permission: required key, level. Optional `from` (a package name: a Go identifie
     `ByKey`, `Prefix`, `L10n`) and no `var` of the document: `routes[0].name: "Register" is also a name the
     generated package declares`, `routes[0].name: "PermOrdersManage" is also permissions[0].var`.
 
-12. An `alias` names one import path, and an import path has one alias:
+12. An `alias` names one import path, and an import path has one alias, among the params'
+    aliases and (A14) the permissionGo aliases:
     `routes[1].params[0].alias: "shop" also names "example.com/shop/internal/shop"`,
     `routes[1].params[0].alias: "example.com/shop/internal/shop" is already imported as "shop"`.
 

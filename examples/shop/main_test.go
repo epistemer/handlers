@@ -82,7 +82,7 @@ func newTestWorld(t *testing.T) *testWorld {
 	kit.Clock.Advance(time.Since(kit.Clock.Now()))
 	ctx := context.Background()
 
-	// Sara is a shop manager holding orders.manage and orders.read.
+	// Sara is a shop manager holding orders.detail, orders.read and orders.cancel.
 	// Omar is a verified customer with no admin/order permissions.
 	// Tariq holds only orders.read (the API permission, taken by /admin/orders).
 	kit.AddUser("sara@toyshop.example", auth.User{ID: "u1", Name: "Sara"}, "sara@toyshop.example")
@@ -98,10 +98,13 @@ func newTestWorld(t *testing.T) *testWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ac.Grant(ctx, managers.ID, adminroutes.PermOrdersManage); err != nil {
+	if err := ac.Grant(ctx, managers.ID, adminroutes.PermOrdersDetail); err != nil {
 		t.Fatal(err)
 	}
 	if err := ac.Grant(ctx, managers.ID, apiroutes.PermOrdersRead); err != nil {
+		t.Fatal(err)
+	}
+	if err := ac.Grant(ctx, managers.ID, shop.CancelOrders); err != nil {
 		t.Fatal(err)
 	}
 	if err := ac.Join(ctx, "u1", managers.ID); err != nil {
@@ -286,7 +289,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Errorf("public sign-in page status = %d, want 200", resp.StatusCode)
 	}
 
-	// Verified user without orders.manage or orders.read -> 403 on orders page, 200 on products.
+	// Verified user without orders.detail or orders.read -> 403 on orders page, 200 on products.
 	omar := w.browser()
 	w.signInAdmin(omar, "omar@toyshop.example")
 
@@ -309,7 +312,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 	}
 
 	// Verified user granted ONLY the API's permission (orders.read from apiroutes):
-	// can open /admin/orders (takes orders.read from apiroutes), but 403 on /admin/orders/1 (orders.manage).
+	// can open /admin/orders (takes orders.read from apiroutes), but 403 on /admin/orders/1 (orders.detail).
 	tariq := w.browser()
 	w.signInAdmin(tariq, "tariq@toyshop.example")
 
@@ -350,7 +353,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Errorf("missing product = (%d, %q)", resp.StatusCode, body)
 	}
 
-	// Verified user holding orders.manage -> 200 on order detail (translated in French).
+	// Verified user holding orders.detail -> 200 on order detail (translated in French).
 	sara := w.browser()
 	w.signInAdmin(sara, "sara@toyshop.example")
 
@@ -511,7 +514,7 @@ func TestSearch(t *testing.T) {
 		t.Errorf("omar empty search should show products and hide orders: %q", body)
 	}
 
-	// Sara holds orders.manage -> sees orders.list in French search.
+	// Sara holds orders.detail -> sees orders.list in French search.
 	sara := w.browser()
 	w.signInAdmin(sara, "sara@toyshop.example")
 

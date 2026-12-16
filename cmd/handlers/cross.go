@@ -246,7 +246,8 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 					refLine:        r.Pos.Line,
 				})
 			}
-			if r.Auth == "" || r.Auth == "unverified" {
+			// A Go permission (A14) is declared in Go, not in a routes package.
+			if (r.Auth == "" || r.Auth == "unverified") && r.PermGo == "" {
 				pk := r.Perm
 				if pk == "" {
 					pk = r.Key
