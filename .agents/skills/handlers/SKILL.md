@@ -14,6 +14,8 @@ contract and `examples/shop` is a complete app with end-to-end tests; **the
 contract is `docs/interface.md`; when this skill and that file disagree, the
 file wins**. Load the `genx`, `i18n`, `errors`, and `auth` skills too.
 
+Release tags this skill is written for: `v0.6.0`, `authguard/v0.6.0`, `cmd/v0.6.0`, `openapi/v0.6.0`.
+
 ## The model
 
 - **Two producers, one domain, three generators.** `handlers gen` reads
