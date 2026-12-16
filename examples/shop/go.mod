@@ -23,7 +23,7 @@ require (
 	github.com/epistemer/cfgx v0.2.0
 	github.com/epistemer/errors v0.1.0
 	github.com/epistemer/genx v0.2.0
-	github.com/epistemer/handlers v0.6.1-0.20261216131808-157d6294607c
+	github.com/epistemer/handlers v0.6.1-0.20261216134356-e8c8ba9c68b3
 	github.com/epistemer/handlers/authguard v0.0.0-00010101000000-000000000000
 	github.com/epistemer/handlers/openapi v0.0.0-00010101000000-000000000000
 	github.com/epistemer/i18n v0.3.1
