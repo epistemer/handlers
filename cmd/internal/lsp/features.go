@@ -31,7 +31,7 @@ var directiveDocs = map[string]string{
 	"path":   "h:path <path> — Required URL path starting with \"/\" (no trailing \"/\" unless \"/\", no \"{$}\"; supports {name} and trailing {name...}).",
 	"desc":   "h:desc <text> — Route label text (defaults to the key made readable, with a warning).",
 	"auth":   "h:auth <level> — Access level: public, session, or unverified (default: route permission at Verified).",
-	"perm":   "h:perm <key> [text] | <key> from <package> | <package>.<Name> — Permission key, optional text, taken from another package, or a *access.Perm declared in Go (only when auth is default or unverified; defaults to the route key).",
+	"perm":   "h:perm <key> [text] | <Name> from <package> — A permission this package declares, which the routes with the same key share, or one declared elsewhere, imported by its exported *access.Perm variable from a package the file imports: business code or another routes package (only when auth is default or unverified; defaults to the route's own permission, named after its key).",
 	"view":   "h:view [true] — Mark route as a view page (takes no value or true).",
 	"search": "h:search [true] — Include route in search (takes no value or true).",
 	"body":   "h:body <size> — Maximum request body size for this route: positive whole number and B, KiB, MiB, or GiB (e.g. 20MiB).",

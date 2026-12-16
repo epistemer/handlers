@@ -1,4 +1,4 @@
-package perm_go_not_imported
+package perm_import_func
 
 import (
 	"net/http"
@@ -11,7 +11,7 @@ type H struct{}
 //h:method POST
 //h:path /orders/{id}/refund
 //h:desc Refund order
-//h:perm shop.Refund
+//h:perm Undo from biz
 func (h *H) Refund(w http.ResponseWriter, r *http.Request, id int64) error {
 	biz.Undo()
 	return nil

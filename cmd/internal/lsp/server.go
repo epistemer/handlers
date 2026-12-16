@@ -97,11 +97,11 @@ type Server struct {
 	typePass func(ctx context.Context, dir string, pkg *directive.Package) ([]directive.Diagnostic, error)
 
 	// vetContext gives a handler package directory what vet and the hook
-	// know about it from the module's committed routes files: the name of
-	// its routes package, and how many routes of other routes packages take
-	// its permissions. It is nil in a bare server, which then runs the pass
+	// know about it from the module's committed routes files: how many
+	// routes of other routes packages import each of its permissions, by
+	// variable name. It is nil in a bare server, which then runs the pass
 	// without that context. (Only the message loop touches ctxCache.)
-	vetContext func(dir string) (routesPkg string, external map[string]int)
+	vetContext func(dir string) (external map[string]int)
 	ctxCache   map[string]vetCtx // keyed by package directory
 }
 
@@ -109,8 +109,7 @@ type Server struct {
 // saved. A file changed on disk by gen, or another package's routes file,
 // shows in it at the next save, not at the next keystroke.
 type vetCtx struct {
-	routesPkg string
-	external  map[string]int
+	external map[string]int
 }
 
 // Run runs the language server on in and out and returns the process exit code.
@@ -121,7 +120,7 @@ func Run(in io.Reader, out io.Writer) int {
 // RunWithContext is Run with vet's context for a package directory: the
 // routes package's name and the permission counts of other committed routes
 // files (see Server.vetContext).
-func RunWithContext(in io.Reader, out io.Writer, vetContext func(dir string) (string, map[string]int)) int {
+func RunWithContext(in io.Reader, out io.Writer, vetContext func(dir string) map[string]int) int {
 	s := NewServer(in, out)
 	s.vetContext = vetContext
 	return s.Serve()
@@ -573,8 +572,7 @@ func (s *Server) runSyntaxForPackage(key pkgKey, ps *pkgState, refresh bool) {
 	}
 	if s.vetContext != nil && hasDirectives(files) {
 		if _, cached := s.ctxCache[key.dir]; refresh || !cached {
-			routesPkg, external := s.vetContext(key.dir)
-			s.ctxCache[key.dir] = vetCtx{routesPkg: routesPkg, external: external}
+			s.ctxCache[key.dir] = vetCtx{external: s.vetContext(key.dir)}
 		}
 	}
 	ps.pkg, ps.syntaxDiags = directive.Syntax(files, s.syntaxOptions(key, files)...)
@@ -592,21 +590,13 @@ func hasDirectives(files map[string][]byte) bool {
 }
 
 // syntaxOptions gives the syntax pass what vet gives it for the same
-// directory: the cached context, and, before the package's first gen, a
-// routes package taken to be <package>routes (A8).
+// directory: the cached context.
 func (s *Server) syntaxOptions(key pkgKey, files map[string][]byte) []directive.SyntaxOption {
 	if s.vetContext == nil || !hasDirectives(files) {
 		return nil
 	}
 	c := s.ctxCache[key.dir]
-	routesPkg := c.routesPkg
-	if routesPkg == "" && key.pkgName != "" {
-		routesPkg = key.pkgName + "routes"
-	}
 	var opts []directive.SyntaxOption
-	if routesPkg != "" {
-		opts = append(opts, directive.WithRoutesPackage(routesPkg))
-	}
 	if c.external != nil {
 		opts = append(opts, directive.WithExternalPermCounts(c.external))
 	}

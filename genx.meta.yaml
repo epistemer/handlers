@@ -66,36 +66,38 @@ generators:
         end;
 
       # A14: the Go expression of a route's permission, and the package it
-      # imports for it: the routes package's own variable, the variable of
-      # the routes package it takes the permission from, or a permission a
-      # Go package declares.
+      # imports for it: the routes package's own variable, or a variable it
+      # imports, declared in business code or another routes package. When
+      # a routes file of the run has the imported path, it must declare the
+      # variable, and it can't be the route's own package.
       def perm_ref($doc; $all):
         . as $r
         | if ($r.permissionGo // null) != null then
-            {expr: "\($r.permissionGo.alias).\($r.permissionGo.name)", pkg: {alias: $r.permissionGo.alias, path: $r.permissionGo.import}}
+            $r.permissionGo as $g
+            | if ($doc.package.path // "") != "" and $g.import == $doc.package.path then
+                error("routes: \($doc.package.dir): \($r.key) imports \($g.name) from its own routes package: name the permission by its key")
+              else
+                ([ $all[] | select((.package.path // "") == $g.import) ] | first) as $t
+                | if $t != null and ([ $t.permissions[] | select(.var == $g.name) ] | length) == 0 then
+                    error("routes: \($doc.package.dir): \($r.key) imports \($g.name) from \($t.package.dir), which declares no such permission")
+                  else
+                    {expr: "\($g.alias).\($g.name)", pkg: {alias: $g.alias, path: $g.import}}
+                  end
+              end
           elif ($r.permission // "") == "" then
             {expr: "", pkg: null}
           else
             ([ $doc.permissions[] | select(.key == $r.permission) ] | first) as $p
             | if $p == null then error("routes: \($doc.package.dir): \($r.key) names permission \($r.permission), which isn't in permissions")
-              elif ($p.from // "") == "" then {expr: $p.var, pkg: null}
-              else
-                ([ $all[] | select(.package.name == $p.from) ] | first) as $t
-                | if $t == null then error("routes: \($doc.package.dir): permission \($p.key) is taken from \($p.from), which no routes file declares")
-                  elif ($t.package.path // "") == "" then error("routes: \($doc.package.dir): permission \($p.key) is taken from \($p.from), whose routes file has no package path: run handlers gen or handlers openapi on it again")
-                  else
-                    ([ $t.permissions[] | select(.key == $p.key and ((.from // "") == "")) ] | first) as $d
-                    | if $d == null then error("permission \"\($p.key)\" in \($doc.package.dir): \($p.from) doesn't declare it")
-                      else ($p.alias // $p.from) as $a | {expr: "\($a).\($d.var)", pkg: {alias: $a, path: $t.package.path}}
-                      end
-                  end
+              else {expr: $p.var, pkg: null}
               end
           end;
 
-      # A14: a routes package imports the routes packages it takes
-      # permissions from, so takes must not go round in a circle.
+      # A14: a routes package imports the routes packages whose permissions
+      # its routes import, so those imports must not go round in a circle.
       def takes_graph($docs):
-        reduce ($docs[] | .package.name as $n | (.permissions[]? | select((.from // "") != "") | {a: $n, b: .from})) as $e
+        ([ $docs[] | select((.package.path // "") != "") | {key: .package.path, value: .package.dir} ] | from_entries) as $dirs
+        | reduce ($docs[] | .package.dir as $n | (.routes[]? | .permissionGo // empty | select($dirs[.import] != null and $dirs[.import] != $n) | {a: $n, b: $dirs[.import]})) as $e
           ({}; .[$e.a] = ((.[$e.a] // []) + [$e.b] | unique));
 
       def reach($g; $start):
@@ -108,9 +110,9 @@ generators:
 
       .["routes/v1"] as $all
       | takes_graph($all) as $g
-      | ([ $all[] | .package.name | select(. as $n | reach($g; $n) | index($n) != null) ] | sort | first // null) as $circle
+      | ([ $all[] | .package.dir | select(. as $n | reach($g; $n) | index($n) != null) ] | sort | first // null) as $circle
       | if $circle != null then
-          error("routes: \($circle) takes a permission from a routes package that takes one back from it: declare the permissions they share in one of them, or in Go")
+          error("routes: \($circle) imports a permission from a routes package that imports one back from it: declare the permissions they share in one of them, or in business code")
         else . end
       | $all[]
       | . as $doc
@@ -191,57 +193,17 @@ generators:
         else error("permissions: unknown level \(.)")
         end;
 
-      def check_refs($docs):
-        reduce (
-          $docs[] as $doc
-          | ($doc.permissions[]? | select(.from != null and .from != "")) as $p
-          | {doc: $doc, p: $p}
-        ) as $item (
-          null;
-          $item.doc as $doc
-          | $item.p as $p
-          | $doc.package.dir as $dir
-          | $p.key as $k
-          | $p.from as $P
-          | ([ $docs[] | select(.package.name == $P) ] | sort_by(.package.dir)) as $targets
-          | if ($targets | length) > 1 then
-              error("permission \"\($k)\" in \($dir): two routes packages are named \($P), in \($targets[0].package.dir) and \($targets[1].package.dir)")
-            elif ($targets | length) == 0 then
-              error("permission \"\($k)\" in \($dir): no routes package \($P)")
-            else
-              ($targets[0]) as $target
-              | [ $target.permissions[]? | select((.from == null or .from == "") and .key == $k) ] as $decls
-              | if ($decls | length) == 0 then
-                  error("permission \"\($k)\" in \($dir): \($P) doesn't declare it")
-                else
-                  ($decls[0]) as $decl
-                  | ($decl.level == "unverified") as $declUnv
-                  | ($p.level == "unverified") as $takenUnv
-                  | if $takenUnv and ($declUnv | not) then
-                      ([ $doc.routes[]? | select(.permission == $k) | .key ] | first // $k) as $rk
-                      | error("permission \"\($k)\" in \($dir): \($rk) is unverified and the declaration in \($P) isn't")
-                    elif ($takenUnv | not) and $declUnv then
-                      ([ $doc.routes[]? | select(.permission == $k) | .key ] | first // $k) as $rk
-                      | error("permission \"\($k)\" in \($dir): \($rk) isn't unverified and the declaration in \($P) is")
-                    else
-                      .
-                    end
-                end
-            end
-        );
-
       .["routes/v1"] as $docs
-      | ([ $docs | to_entries[] | .key as $idx | .value.package.dir as $dir | [ .value.permissions[]? | select(.from == null or .from == "") | .key ] | unique[] | {key: ., dir: $dir, idx: $idx} ]
+      | ([ $docs | to_entries[] | .key as $idx | .value.package.dir as $dir | [ .value.permissions[]? | .key ] | unique[] | {key: ., dir: $dir, idx: $idx} ]
          | group_by(.key)
          | map(select(length > 1) | sort_by(.idx))
          | first // null) as $dup
       | if $dup != null then
-          error("permission \"\($dup[0].key)\" is in \($dup[0].dir) and \($dup[1].dir); declare it in one and take it from there with \"from <package>\"")
+          error("permission \"\($dup[0].key)\" is in \($dup[0].dir) and \($dup[1].dir); declare it in one and import it from there by its variable")
         else . end
-      | check_refs($docs)
       | $docs[]
       | . as $doc
-      | [ $doc.permissions[]? | select(.from == null or .from == "") ] as $declared
+      | [ $doc.permissions[]? ] as $declared
       | select(($declared | length) > 0)
       | {
           package: $doc.package,

@@ -32,8 +32,8 @@ type routesDoc struct {
 type packageDoc struct {
 	Name string `json:"name"`
 	Dir  string `json:"dir"`
-	// Path is the routes package's import path (A14), so a package that
-	// takes a permission from it can import it; "" outside a module.
+	// Path is the routes package's import path (A14), so the generator can
+	// tell a route that imports one of its permissions; "" outside a module.
 	Path string `json:"path,omitempty"`
 }
 
@@ -71,16 +71,14 @@ type paramDoc struct {
 }
 
 type permDoc struct {
-	Key  string `json:"key"`
-	From string `json:"from,omitempty"`
-	// Alias is the name the routes package imports from's package by (A14).
-	Alias string `json:"alias,omitempty"`
+	Key   string `json:"key"`
 	Var   string `json:"var,omitempty"`
 	Text  string `json:"text,omitempty"`
 	Level string `json:"level"`
 }
 
-// permGoDoc is a permission a Go package declares (A14).
+// permGoDoc is a permission the route imports by its Go variable (A14):
+// one a business package declares, or another routes package's.
 type permGoDoc struct {
 	Import string `json:"import"`
 	Alias  string `json:"alias"`
@@ -279,8 +277,8 @@ func runGen(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel, cfg.pkgName)
-	pkg, diags, err := analyzePackageDir(pkgDir, cfg.absOutDir, cfg.pkgName, extCounts, directive.NotYet())
+	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel, directive.ImportPath(cfg.absOutDir))
+	pkg, diags, err := analyzePackageDir(pkgDir, cfg.absOutDir, extCounts, directive.NotYet())
 	if err != nil {
 		fmt.Fprintf(stderr, "handlers gen: %v\n", err)
 		return 1
@@ -365,23 +363,18 @@ func buildRoutesDoc(pkg *directive.Package, sourceRel, pkgName, outRel, prefix s
 
 		var permKey string
 		var permGo *permGoDoc
-		if auth == "permission" && r.PermGo != "" {
-			_, name, _ := strings.Cut(r.PermGo, ".")
+		if auth == "permission" && r.PermName != "" {
 			permGo = &permGoDoc{
 				Import: r.PermImport,
 				Alias:  assignAlias(r.PermImport, r.PermPkgName),
-				Name:   name,
+				Name:   r.PermName,
 			}
 		} else if auth == "permission" {
 			permKey = r.Perm
 			if permKey == "" {
 				permKey = r.Key
 			}
-			if r.PermFrom != "" {
-				pb.addTaken(permKey, r.PermFrom, assignAlias("routes package "+r.PermFrom, r.PermFrom), r.Auth == "unverified")
-			} else {
-				pb.addDeclared(permKey, text, r.PermText, r.Auth == "unverified")
-			}
+			pb.addDeclared(permKey, text, r.PermText, r.Auth == "unverified")
 		}
 
 		restParam := restParamName(r.Path)
@@ -447,8 +440,6 @@ type permAccum struct {
 	count          int
 	firstRouteText string
 	explicitText   string
-	from           string
-	alias          string
 	unverified     bool
 }
 
@@ -483,25 +474,6 @@ func (b *permBuilder) addDeclared(key, routeText, explicitText string, unverifie
 	pa.count++
 }
 
-func (b *permBuilder) addTaken(key, from, alias string, unverified bool) {
-	pa, exists := b.byKey[key]
-	if !exists {
-		pa = &permAccum{
-			key:        key,
-			from:       from,
-			alias:      alias,
-			unverified: unverified,
-		}
-		b.byKey[key] = pa
-		b.order = append(b.order, key)
-	} else {
-		if unverified {
-			pa.unverified = true
-		}
-	}
-	pa.count++
-}
-
 func (b *permBuilder) docs() []permDoc {
 	out := make([]permDoc, 0, len(b.order))
 	for _, key := range b.order {
@@ -509,15 +481,6 @@ func (b *permBuilder) docs() []permDoc {
 		level := "verified"
 		if pa.unverified {
 			level = "unverified"
-		}
-		if pa.from != "" {
-			out = append(out, permDoc{
-				Key:   key,
-				From:  pa.from,
-				Alias: pa.alias,
-				Level: level,
-			})
-			continue
 		}
 		text := directive.Readable(key)
 		if pa.explicitText != "" {
@@ -705,6 +668,11 @@ func compareBaseline(baseBytes []byte, baseLabel, filePosPath string, newDoc rou
 	}
 
 	for _, p := range oldDoc.Permissions {
+		// An entry with no var is a pre-v0.7.0 "from" entry: a permission
+		// the package took from another, whose grants are that package's.
+		if p.Var == "" {
+			continue
+		}
 		if !newPerms[p.Key] {
 			diags = append(diags, directive.Diagnostic{
 				Pos:      pos,

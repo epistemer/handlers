@@ -2,6 +2,7 @@ package directive
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -180,7 +181,7 @@ func Types(ctx context.Context, dir string, pkg *Package, out string, opts ...Ty
 		}
 	}
 
-	diags = append(diags, resolvePermGo(lpkg, dir, pkg, out, recvPtr)...)
+	diags = append(diags, resolvePermImport(lpkg, dir, pkg, out, recvPtr)...)
 
 	sortDiagnostics(diags)
 	return diags, nil
@@ -199,12 +200,12 @@ func ImportPath(dir string) string {
 	return computeOutImportPath(filepath.Clean(dir), modDir, modPath)
 }
 
-// resolvePermGo resolves h:perm's Go form, <package>.<Name> (A14), through
+// resolvePermImport resolves "h:perm <Name> from <package>" (A14) through
 // the imports of the file that declares the handler: <package> is a package
-// that file imports, other than the routes package itself, and <Name> an
-// exported variable of type *access.Perm. It records the import path and
-// package name on the route.
-func resolvePermGo(lpkg *packages.Package, dir string, pkg *Package, out string, recvPtr types.Type) []Diagnostic {
+// that file imports, other than this package's own routes package, and
+// <Name> a permission it declares. It records the import path and package
+// name on the route.
+func resolvePermImport(lpkg *packages.Package, dir string, pkg *Package, out string, recvPtr types.Type) []Diagnostic {
 	if out != "" && !filepath.IsAbs(out) {
 		if abs, err := filepath.Abs(out); err == nil {
 			out = abs
@@ -229,7 +230,7 @@ func resolvePermGo(lpkg *packages.Package, dir string, pkg *Package, out string,
 	var diags []Diagnostic
 	for ri := range pkg.Routes {
 		r := &pkg.Routes[ri]
-		if r.PermGo == "" {
+		if r.PermName == "" {
 			continue
 		}
 		pos := r.PermPos
@@ -237,9 +238,8 @@ func resolvePermGo(lpkg *packages.Package, dir string, pkg *Package, out string,
 			pos = r.Pos
 		}
 		fail := func(format string, args ...any) {
-			diags = append(diags, Diagnostic{Pos: pos, Severity: Error, Message: fmt.Sprintf("h:perm %s: ", r.PermGo) + fmt.Sprintf(format, args...)})
+			diags = append(diags, Diagnostic{Pos: pos, Severity: Error, Message: fmt.Sprintf("h:perm %s from %s: ", r.PermName, r.PermFrom) + fmt.Sprintf(format, args...)})
 		}
-		qual, name, _ := strings.Cut(r.PermGo, ".")
 
 		file := r.Pos.Filename
 		if fnObj, _, _ := types.LookupFieldOrMethod(recvPtr, true, lpkg.Types, r.Handler); fnObj != nil {
@@ -256,46 +256,131 @@ func resolvePermGo(lpkg *packages.Package, dir string, pkg *Package, out string,
 			if err != nil {
 				continue
 			}
+			// A blank import names the package by its own name: a file
+			// whose only use of a package is a permission imports it so.
 			local := ""
-			if spec.Name != nil {
+			if spec.Name != nil && spec.Name.Name != "_" {
 				local = spec.Name.Name
 			} else if ip, ok := imported[p]; ok {
 				local = ip.Name()
 			} else {
 				local = path.Base(p)
 			}
-			if local == qual {
+			if local == r.PermFrom {
 				impPath = p
 				break
 			}
 		}
 		if impPath == "" {
-			fail("%s isn't imported by %s", qual, filepath.Base(file))
+			fail("%s isn't imported by %s", r.PermFrom, filepath.Base(file))
 			continue
 		}
 		if outImportPath != "" && impPath == outImportPath {
-			fail("%s is this package's routes package: write the permission's key", qual)
+			fail("%s is this package's routes package: write the permission's key", r.PermFrom)
 			continue
 		}
-		ip, ok := imported[impPath]
-		if !ok {
-			fail("%s can't be loaded", impPath)
-			continue
-		}
-		obj := ip.Scope().Lookup(name)
-		if obj == nil || !obj.Exported() {
-			fail("%s declares no %s", impPath, name)
-			continue
-		}
-		v, ok := obj.(*types.Var)
-		if !ok || !isAccessPerm(v.Type()) {
-			fail("%s.%s is %s, not a variable of type *access.Perm", qual, name, types.ObjectString(obj, types.RelativeTo(ip)))
+		pkgName, msg := lookupPermImport(imported[impPath], impPath, r.PermName, modDir, modPath)
+		if msg != "" {
+			fail("%s", msg)
 			continue
 		}
 		r.PermImport = impPath
-		r.PermPkgName = ip.Name()
+		r.PermPkgName = pkgName
 	}
 	return diags
+}
+
+// ResolvePermImportPath checks x-permission's "<Name> from <import path>"
+// (A14), loading the package from dir. It returns the package's name, or a
+// message saying what is wrong.
+func ResolvePermImportPath(dir, importPath, name string) (pkgName, msg string) {
+	modDir, modPath := findModuleInfo(dir)
+	var tp *types.Package
+	cfg := &packages.Config{
+		Context: context.Background(),
+		Dir:     dir,
+		Mode:    packages.NeedName | packages.NeedTypes,
+	}
+	if pkgs, err := packages.Load(cfg, importPath); err == nil && len(pkgs) == 1 && pkgs[0].Types != nil && len(pkgs[0].Errors) == 0 {
+		tp = pkgs[0].Types
+	}
+	return lookupPermImport(tp, importPath, name, modDir, modPath)
+}
+
+// lookupPermImport checks that the package at importPath declares name as a
+// permission: an exported variable of type *access.Perm in tp, its type
+// information when it loaded, or a permission the routes file in its
+// directory declares (a routes package whose Go is not generated yet). It
+// returns the package's name, or a message saying what is wrong.
+func lookupPermImport(tp *types.Package, importPath, name, modDir, modPath string) (pkgName, msg string) {
+	if tp != nil {
+		if obj := tp.Scope().Lookup(name); obj != nil && obj.Exported() {
+			v, ok := obj.(*types.Var)
+			if ok && v.Type() == types.Typ[types.Invalid] {
+				return "", fmt.Sprintf("%s can't be loaded", importPath)
+			}
+			if !ok || !isAccessPerm(v.Type()) {
+				return "", fmt.Sprintf("%s.%s is %s, not a variable of type *access.Perm", tp.Name(), name, types.ObjectString(obj, types.RelativeTo(tp)))
+			}
+			return tp.Name(), ""
+		}
+	}
+	if doc, ok := routesDocFor(importPath, modDir, modPath); ok {
+		for _, p := range doc.Permissions {
+			if p.Var == name {
+				return doc.Package.Name, ""
+			}
+		}
+		return "", fmt.Sprintf("%s declares no permission %s", importPath, name)
+	}
+	if tp == nil {
+		return "", fmt.Sprintf("%s can't be loaded", importPath)
+	}
+	return "", fmt.Sprintf("%s declares no %s", importPath, name)
+}
+
+// routesFileDoc is the part of a routes/v1 file lookupPermImport reads.
+type routesFileDoc struct {
+	Package struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+	} `json:"package"`
+	Permissions []struct {
+		Key string `json:"key"`
+		Var string `json:"var"`
+	} `json:"permissions"`
+}
+
+// routesDocFor reads the routes file of the routes package at importPath,
+// when importPath is in the module at modDir.
+func routesDocFor(importPath, modDir, modPath string) (routesFileDoc, bool) {
+	if modDir == "" || modPath == "" {
+		return routesFileDoc{}, false
+	}
+	var pkgDir string
+	switch {
+	case importPath == modPath:
+		pkgDir = modDir
+	case strings.HasPrefix(importPath, modPath+"/"):
+		pkgDir = filepath.Join(modDir, filepath.FromSlash(strings.TrimPrefix(importPath, modPath+"/")))
+	default:
+		return routesFileDoc{}, false
+	}
+	matches, _ := filepath.Glob(filepath.Join(pkgDir, "zz_*.routes.json"))
+	for _, m := range matches {
+		b, err := os.ReadFile(m)
+		if err != nil {
+			continue
+		}
+		var doc routesFileDoc
+		if json.Unmarshal(b, &doc) != nil {
+			continue
+		}
+		if doc.Package.Path == "" || doc.Package.Path == importPath {
+			return doc, true
+		}
+	}
+	return routesFileDoc{}, false
 }
 
 // isAccessPerm reports whether t is *access.Perm.

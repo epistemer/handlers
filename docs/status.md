@@ -3,6 +3,33 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-16 — v0.7.0 (in review): one way to import a permission
+
+- **Asked by you:** importing a permission has one form,
+  `//h:perm <Name> from <package>`, where `<package>` is any Go package the
+  handler's file imports (a routes package or business code) and `<Name>` its
+  exported permission variable, so a missing one fails the build; drop the
+  string-key `<key> from <package>` and the bare `<package>.<Name>` forms as a
+  breaking change in v0.7.0.
+- **Landed** (same pull request): the parser, `gen`, `vet`, the language
+  server, `openapi`, the `routes/v1` schema and rules, the routes and
+  permissions generators, the docs, the skill and the extension notes, and
+  the toy shop (`PermOrdersRead from apiroutes`, `CancelOrders from shop`).
+  `routes/v1` permissions lose `from` and `alias`. The retired forms fail with
+  the line to write instead.
+- **Decided for you (defaults):** `x-permission` names the package by its
+  whole import path (a spec has no imports); a routes package whose Go isn't
+  generated yet is checked from its committed routes file; importing from
+  the handler's own routes package, or with `h:auth unverified`, is an error;
+  a blank import names the package by its own name, for a file whose only
+  use of it is the permission; `vet` on a package fails when it drops a
+  permission other committed routes import; the single-use warning counts
+  imports by variable; the baseline check doesn't count the old `from`
+  entries as orphaned grants; `WithRoutesPackage` (vet's guess at the routes
+  package's name) is gone, since nothing names a routes package by name now.
+- **Next:** the cross-model review, then the tags.
+- **Waiting on you:** the review on your computer, then the tags.
+
 ## 2026-12-16 — v0.7.0 (in review): the route table carries the permission
 
 - **Asked by you:** handlers that each get their own typed permission by

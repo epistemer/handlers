@@ -270,166 +270,59 @@ func TestPermissionsTwoFilesError(t *testing.T) {
 			genxtest.Input{Path: bPath},
 			genxtest.Input{Path: aPath})
 	})
-	want := `permission "orders.manage" is in internal/a and internal/b; declare it in one and take it from there with "from <package>"`
+	want := `permission "orders.manage" is in internal/a and internal/b; declare it in one and import it from there by its variable`
 	if !strings.Contains(got, want) {
 		t.Fatalf("error = %q, want substring %q", got, want)
 	}
 }
 
-func TestPermissionsA7TakenCases(t *testing.T) {
-	makeDoc := func(dir, pkg, routeKey, permKey, from, level string) string {
-		permObj := map[string]any{
-			"key":   permKey,
-			"level": level,
-		}
-		if from != "" {
-			permObj["from"] = from
-		} else {
-			permObj["var"] = "Perm" + strings.ReplaceAll(permKey, ".", "")
-			permObj["text"] = "Permission text"
-		}
+// A14: a routes package whose routes all import their permissions declares
+// none, so it gets no permissions file.
+func TestPermissionsAllImported(t *testing.T) {
+	tmp := t.TempDir()
+	write := func(dir, pkg string, route map[string]any, perms []any) string {
 		doc := map[string]any{
-			"domain":   "routes/v1",
-			"producer": "handlers",
-			"source":   dir,
-			"package":  map[string]any{"name": pkg, "dir": dir},
-			"surface":  "html",
-			"prefix":   "/" + pkg,
-			"routes": []any{
-				map[string]any{
-					"key":        routeKey,
-					"method":     "GET",
-					"pattern":    "/",
-					"name":       "TestRoute",
-					"var":        "L10nTestRoute",
-					"text":       "Test route",
-					"auth":       "permission",
-					"permission": permKey,
-					"view":       false,
-					"search":     false,
-					"params":     []any{},
-				},
-			},
-			"permissions": []any{permObj},
+			"domain": "routes/v1", "producer": "handlers", "source": dir,
+			"package": map[string]any{"name": pkg, "dir": dir, "path": "toy/" + dir},
+			"surface": "html", "prefix": "/" + pkg,
+			"routes": []any{route}, "permissions": perms,
 		}
 		b, err := json.Marshal(doc)
 		if err != nil {
-			panic(err)
+			t.Fatal(err)
 		}
-		return string(b)
-	}
-
-	writeDoc := func(t *testing.T, tmpDir, dir, pkg, routeKey, permKey, from, level string) string {
-		p := filepath.Join(tmpDir, dir, "zz_"+pkg+".routes.json")
+		p := filepath.Join(tmp, dir, "zz_"+pkg+".routes.json")
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		body := makeDoc(dir, pkg, routeKey, permKey, from, level)
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(p, b, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
-
-	t.Run("all_taken_produces_no_output_file", func(t *testing.T) {
-		tmp := t.TempDir()
-		pDecl := writeDoc(t, tmp, "internal/api", "apiroutes", "api.list", "orders.read", "", "verified")
-		pTaken := writeDoc(t, tmp, "internal/admin", "adminroutes", "admin.list", "orders.read", "apiroutes", "verified")
-
-		files := genxtest.Render(t, ".", "permissions",
-			genxtest.Input{Path: pDecl},
-			genxtest.Input{Path: pTaken})
-		// Only apiroutes should have a generated permissions file, not adminroutes!
-		if len(files) != 1 {
-			t.Fatalf("expected 1 file, got %v", mapKeys(files))
+	route := func(key string) map[string]any {
+		return map[string]any{
+			"key": key, "method": "GET", "pattern": "/", "name": "R", "var": "L10nR", "text": "Route",
+			"auth": "permission", "view": false, "search": false, "params": []any{},
 		}
-		wantKey := "internal/api/zz_apiroutes_permissions.go"
-		if _, ok := files[wantKey]; !ok {
-			t.Fatalf("expected %s in output, got %v", wantKey, mapKeys(files))
-		}
-	})
+	}
+	declRoute := route("api.list")
+	declRoute["permission"] = "orders.read"
+	pDecl := write("internal/api", "apiroutes", declRoute,
+		[]any{map[string]any{"key": "orders.read", "var": "PermOrdersRead", "text": "Read orders", "level": "verified"}})
+	impRoute := route("admin.list")
+	impRoute["permissionGo"] = map[string]any{"import": "toy/internal/api", "alias": "apiroutes", "name": "PermOrdersRead"}
+	pImp := write("internal/admin", "adminroutes", impRoute, []any{})
 
-	t.Run("no_routes_package", func(t *testing.T) {
-		tmp := t.TempDir()
-		pTaken := writeDoc(t, tmp, "internal/admin", "adminroutes", "admin.list", "orders.read", "missingpkg", "verified")
-
-		got := renderFails(t, func(tb testing.TB) {
-			genxtest.Render(tb, ".", "permissions", genxtest.Input{Path: pTaken})
-		})
-		want := `permission "orders.read" in internal/admin: no routes package missingpkg`
-		if !strings.Contains(got, want) {
-			t.Fatalf("error = %q, want substring %q", got, want)
-		}
-	})
-
-	t.Run("two_routes_packages_named", func(t *testing.T) {
-		tmp := t.TempDir()
-		pDecl1 := writeDoc(t, tmp, "internal/api1", "apiroutes", "api1.list", "perm.one", "", "verified")
-		pDecl2 := writeDoc(t, tmp, "internal/api2", "apiroutes", "api2.list", "perm.two", "", "verified")
-		pTaken := writeDoc(t, tmp, "internal/admin", "adminroutes", "admin.list", "perm.one", "apiroutes", "verified")
-
-		want := `permission "perm.one" in internal/admin: two routes packages are named apiroutes, in internal/api1 and internal/api2`
-		// The same message whichever order the files come in.
-		for _, order := range [][]string{{pDecl1, pDecl2, pTaken}, {pDecl2, pDecl1, pTaken}} {
-			got := renderFails(t, func(tb testing.TB) {
-				genxtest.Render(tb, ".", "permissions",
-					genxtest.Input{Path: order[0]},
-					genxtest.Input{Path: order[1]},
-					genxtest.Input{Path: order[2]})
-			})
-			if !strings.Contains(got, want) {
-				t.Fatalf("error = %q, want substring %q", got, want)
-			}
-		}
-	})
-
-	t.Run("target_package_doesnt_declare_it", func(t *testing.T) {
-		tmp := t.TempDir()
-		pDecl := writeDoc(t, tmp, "internal/api", "apiroutes", "api.list", "other.perm", "", "verified")
-		pTaken := writeDoc(t, tmp, "internal/admin", "adminroutes", "admin.list", "orders.read", "apiroutes", "verified")
-
-		got := renderFails(t, func(tb testing.TB) {
-			genxtest.Render(tb, ".", "permissions",
-				genxtest.Input{Path: pDecl},
-				genxtest.Input{Path: pTaken})
-		})
-		want := `permission "orders.read" in internal/admin: apiroutes doesn't declare it`
-		if !strings.Contains(got, want) {
-			t.Fatalf("error = %q, want substring %q", got, want)
-		}
-	})
-
-	t.Run("taking_is_unverified_decl_isnt", func(t *testing.T) {
-		tmp := t.TempDir()
-		pDecl := writeDoc(t, tmp, "internal/api", "apiroutes", "api.list", "orders.read", "", "verified")
-		pTaken := writeDoc(t, tmp, "internal/admin", "adminroutes", "admin.list", "orders.read", "apiroutes", "unverified")
-
-		got := renderFails(t, func(tb testing.TB) {
-			genxtest.Render(tb, ".", "permissions",
-				genxtest.Input{Path: pDecl},
-				genxtest.Input{Path: pTaken})
-		})
-		want := `permission "orders.read" in internal/admin: admin.list is unverified and the declaration in apiroutes isn't`
-		if !strings.Contains(got, want) {
-			t.Fatalf("error = %q, want substring %q", got, want)
-		}
-	})
-
-	t.Run("taking_isnt_unverified_decl_is", func(t *testing.T) {
-		tmp := t.TempDir()
-		pDecl := writeDoc(t, tmp, "internal/api", "apiroutes", "api.list", "orders.read", "", "unverified")
-		pTaken := writeDoc(t, tmp, "internal/admin", "adminroutes", "admin.list", "orders.read", "apiroutes", "verified")
-
-		got := renderFails(t, func(tb testing.TB) {
-			genxtest.Render(tb, ".", "permissions",
-				genxtest.Input{Path: pDecl},
-				genxtest.Input{Path: pTaken})
-		})
-		want := `permission "orders.read" in internal/admin: admin.list isn't unverified and the declaration in apiroutes is`
-		if !strings.Contains(got, want) {
-			t.Fatalf("error = %q, want substring %q", got, want)
-		}
-	})
+	files := genxtest.Render(t, ".", "permissions",
+		genxtest.Input{Path: pDecl},
+		genxtest.Input{Path: pImp})
+	if len(files) != 1 {
+		t.Fatalf("expected 1 file, got %v", mapKeys(files))
+	}
+	if _, ok := files["internal/api/zz_apiroutes_permissions.go"]; !ok {
+		t.Fatalf("expected internal/api/zz_apiroutes_permissions.go, got %v", mapKeys(files))
+	}
 }
 
 func TestPermissionsUnknownLevelError(t *testing.T) {
@@ -458,12 +351,12 @@ func TestPermissionsUnknownLevelError(t *testing.T) {
 }
 
 // A14: a route table carries the permission itself. A permission the
-// package declares is its own variable, one it takes is the variable of the
-// routes package it takes it from, which it imports by its package path, and
-// one a Go package declares is that package's variable.
+// package declares is its own variable; one a route imports is the variable
+// of the package it imports it from, business code or another routes
+// package, which the routes package imports by its path.
 func TestRoutesA14PermissionValues(t *testing.T) {
 	type perm struct {
-		key, from, alias string
+		key string
 	}
 	type route struct {
 		key, perm string
@@ -486,18 +379,11 @@ func TestRoutesA14PermissionValues(t *testing.T) {
 			rs = append(rs, m)
 		}
 		for _, p := range perms {
-			m := map[string]any{"key": p.key, "level": "verified"}
-			if p.from != "" {
-				m["from"] = p.from
-				m["alias"] = p.alias
-			} else {
-				v := "Perm"
-				for _, w := range strings.Split(p.key, ".") {
-					v += strings.ToUpper(w[:1]) + w[1:]
-				}
-				m["var"] = v
-				m["text"] = "Permission text"
+			v := "Perm"
+			for _, w := range strings.Split(p.key, ".") {
+				v += strings.ToUpper(w[:1]) + w[1:]
 			}
+			m := map[string]any{"key": p.key, "var": v, "text": "Permission text", "level": "verified"}
 			ps = append(ps, m)
 		}
 		pkgDoc := map[string]any{"name": pkg, "dir": dir}
@@ -526,24 +412,24 @@ func TestRoutesA14PermissionValues(t *testing.T) {
 		return p
 	}
 
-	t.Run("declared_taken_and_go", func(t *testing.T) {
+	apiRead := map[string]any{"import": "toy/internal/api", "alias": "apiroutes", "name": "PermOrdersRead"}
+
+	t.Run("declared_and_imported", func(t *testing.T) {
 		tmp := t.TempDir()
 		api := write(t, tmp, "internal/api", "apiroutes", "toy/internal/api",
 			[]route{{key: "orders.read", perm: "orders.read"}},
 			[]perm{{key: "orders.read"}})
 		admin := write(t, tmp, "internal/admin", "adminroutes", "toy/internal/admin",
 			[]route{
-				{key: "orders.list", perm: "orders.read"},
+				{key: "orders.list", goRef: apiRead},
 				{key: "payments.refund", goRef: map[string]any{"import": "toy/payment", "alias": "payment", "name": "PermRefund"}},
 			},
-			[]perm{{key: "orders.read", from: "apiroutes", alias: "apiroutes"}})
+			nil)
 		files := genxtest.Render(t, ".", "routes", genxtest.Input{Path: api}, genxtest.Input{Path: admin})
 		apiGo := string(files["internal/api/zz_apiroutes_routes.go"])
 		adminGo := string(files["internal/admin/zz_adminroutes_routes.go"])
-		for _, want := range []string{"Permission: PermOrdersRead,"} {
-			if !strings.Contains(apiGo, want) {
-				t.Errorf("apiroutes lacks %q:\n%s", want, apiGo)
-			}
+		if want := "Permission: PermOrdersRead,"; !strings.Contains(apiGo, want) {
+			t.Errorf("apiroutes lacks %q:\n%s", want, apiGo)
 		}
 		for _, want := range []string{
 			`apiroutes "toy/internal/api"`,
@@ -557,35 +443,48 @@ func TestRoutesA14PermissionValues(t *testing.T) {
 		}
 	})
 
-	t.Run("taken_from_a_file_without_a_path", func(t *testing.T) {
+	t.Run("imported_from_a_routes_package_that_lacks_it", func(t *testing.T) {
 		tmp := t.TempDir()
-		api := write(t, tmp, "internal/api", "apiroutes", "",
-			[]route{{key: "orders.read", perm: "orders.read"}},
-			[]perm{{key: "orders.read"}})
+		api := write(t, tmp, "internal/api", "apiroutes", "toy/internal/api",
+			[]route{{key: "orders.export", perm: "orders.export"}},
+			[]perm{{key: "orders.export"}})
 		admin := write(t, tmp, "internal/admin", "adminroutes", "toy/internal/admin",
-			[]route{{key: "orders.list", perm: "orders.read"}},
-			[]perm{{key: "orders.read", from: "apiroutes", alias: "apiroutes"}})
+			[]route{{key: "orders.list", goRef: apiRead}}, nil)
 		got := renderFails(t, func(tb testing.TB) {
 			genxtest.Render(tb, ".", "routes", genxtest.Input{Path: api}, genxtest.Input{Path: admin})
 		})
-		want := "routes: internal/admin: permission orders.read is taken from apiroutes, whose routes file has no package path: run handlers gen or handlers openapi on it again"
+		want := "routes: internal/admin: orders.list imports PermOrdersRead from internal/api, which declares no such permission"
 		if !strings.Contains(got, want) {
 			t.Fatalf("error = %q, want substring %q", got, want)
 		}
 	})
 
-	t.Run("takes_in_a_circle", func(t *testing.T) {
+	t.Run("imported_from_its_own_routes_package", func(t *testing.T) {
+		tmp := t.TempDir()
+		api := write(t, tmp, "internal/api", "apiroutes", "toy/internal/api",
+			[]route{{key: "orders.read", perm: "orders.read"}, {key: "orders.list", goRef: apiRead}},
+			[]perm{{key: "orders.read"}})
+		got := renderFails(t, func(tb testing.TB) {
+			genxtest.Render(tb, ".", "routes", genxtest.Input{Path: api})
+		})
+		want := "routes: internal/api: orders.list imports PermOrdersRead from its own routes package: name the permission by its key"
+		if !strings.Contains(got, want) {
+			t.Fatalf("error = %q, want substring %q", got, want)
+		}
+	})
+
+	t.Run("imports_in_a_circle", func(t *testing.T) {
 		tmp := t.TempDir()
 		a := write(t, tmp, "internal/a", "aroutes", "toy/internal/a",
-			[]route{{key: "a.one", perm: "a.one"}, {key: "a.two", perm: "b.one"}},
-			[]perm{{key: "a.one"}, {key: "b.one", from: "broutes", alias: "broutes"}})
+			[]route{{key: "a.one", perm: "a.one"}, {key: "a.two", goRef: map[string]any{"import": "toy/internal/b", "alias": "broutes", "name": "PermBOne"}}},
+			[]perm{{key: "a.one"}})
 		b := write(t, tmp, "internal/b", "broutes", "toy/internal/b",
-			[]route{{key: "b.one", perm: "b.one"}, {key: "b.two", perm: "a.one"}},
-			[]perm{{key: "b.one"}, {key: "a.one", from: "aroutes", alias: "aroutes"}})
+			[]route{{key: "b.one", perm: "b.one"}, {key: "b.two", goRef: map[string]any{"import": "toy/internal/a", "alias": "aroutes", "name": "PermAOne"}}},
+			[]perm{{key: "b.one"}})
 		got := renderFails(t, func(tb testing.TB) {
 			genxtest.Render(tb, ".", "routes", genxtest.Input{Path: a}, genxtest.Input{Path: b})
 		})
-		want := "routes: aroutes takes a permission from a routes package that takes one back from it: declare the permissions they share in one of them, or in Go"
+		want := "routes: internal/a imports a permission from a routes package that imports one back from it: declare the permissions they share in one of them, or in business code"
 		if !strings.Contains(got, want) {
 			t.Fatalf("error = %q, want substring %q", got, want)
 		}

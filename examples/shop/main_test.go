@@ -84,7 +84,7 @@ func newTestWorld(t *testing.T) *testWorld {
 
 	// Sara is a shop manager holding orders.detail, orders.read and orders.cancel.
 	// Omar is a verified customer with no admin/order permissions.
-	// Tariq holds only orders.read (the API permission, taken by /admin/orders).
+	// Tariq holds only orders.read (the API permission, imported by /admin/orders).
 	kit.AddUser("sara@toyshop.example", auth.User{ID: "u1", Name: "Sara"}, "sara@toyshop.example")
 	kit.AddUser("omar@toyshop.example", auth.User{ID: "u2", Name: "Omar"}, "omar@toyshop.example")
 	kit.AddUser("tariq@toyshop.example", auth.User{ID: "u3", Name: "Tariq"}, "tariq@toyshop.example")
@@ -311,8 +311,8 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Errorf("omar order detail = (%d, %q), want 403 error page", resp.StatusCode, body)
 	}
 
-	// Verified user granted ONLY the API's permission (orders.read from apiroutes):
-	// can open /admin/orders (takes orders.read from apiroutes), but 403 on /admin/orders/1 (orders.detail).
+	// Verified user granted ONLY the API's permission (apiroutes.PermOrdersRead):
+	// can open /admin/orders (imports PermOrdersRead from apiroutes), but 403 on /admin/orders/1 (orders.detail).
 	tariq := w.browser()
 	w.signInAdmin(tariq, "tariq@toyshop.example")
 

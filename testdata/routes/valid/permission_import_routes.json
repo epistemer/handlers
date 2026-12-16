@@ -4,7 +4,8 @@
   "source": "internal/shop",
   "package": {
     "name": "shoproutes",
-    "dir": "internal/shop/shoproutes"
+    "dir": "internal/shop/shoproutes",
+    "path": "example.com/shop/internal/shop/shoproutes"
   },
   "surface": "html",
   "prefix": "/shop",
@@ -17,7 +18,11 @@
       "var": "L10nOrderDetail",
       "text": "Order detail",
       "auth": "permission",
-      "permission": "orders.read",
+      "permissionGo": {
+        "import": "example.com/shop/internal/api/apiroutes",
+        "alias": "apiroutes",
+        "name": "PermOrdersRead"
+      },
       "view": true,
       "search": false,
       "params": [
@@ -59,11 +64,6 @@
     }
   ],
   "permissions": [
-    {
-      "key": "orders.read",
-      "from": "apiroutes",
-      "level": "verified"
-    },
     {
       "key": "orders.manage",
       "var": "PermOrdersManage",

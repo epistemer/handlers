@@ -14,24 +14,38 @@ Decided by epistemer on 2026-12-16. The design is
 - **Breaking:** `Route.Permission` is a `handlers.Perm` (`Key() string`),
   the permission itself, not its key (A14). `*access.Perm` implements it;
   the root module still doesn't require auth. The routes generator writes
-  the permission's variable: the generated one, the variable of the routes
-  package it is taken from, or one a Go package declares.
+  the permission's variable: the generated one, or the one it imports.
+- **Breaking:** importing a permission has one form,
+  `//h:perm <Name> from <package>` (`x-permission: <Name> from <import path>`):
+  `<Name>` is an exported `*access.Perm` of a package the handler's file
+  imports, a routes package or business code. A7's
+  `//h:perm <key> from <package>` and `x-permission: <key> from <package>`
+  are retired; each fails with the line to write instead
+  (`write "h:perm PermOrdersRead from apiroutes"`).
+- **Breaking:** `routes/v1` permissions lose `from` and `alias`, and always
+  carry `var` and `text`; a route that imports a permission carries
+  `permissionGo`. Regenerate the routes files; the baseline check doesn't
+  count the removed entries as orphaned grants.
 - **Breaking:** `handlerstest.Guard.Granted` is a `map[handlers.Perm]bool`;
   `handlerstest.Perm(key)` makes a permission for tests without auth.
 - `authguard` checks the route's `*access.Perm` by identity and refuses, at
   registration, any other value or one `access` doesn't declare.
 
 ### Added
-- `//h:perm <package>.<Name>`: a route's permission is an exported
-  `*access.Perm` variable a Go package declares, checked by `gen`, `vet`
-  and the language server. Refused in `x-permission`.
-- `routes/v1`: `package.path`, a route's `permissionGo` and a taken
-  permission's `alias`, in the schema, the rules and the conformance files.
+- An imported permission is checked by `gen`, `vet` and the language server
+  against the package's type information, or, for a routes package whose Go
+  isn't generated yet, its committed routes file. `vet` also fails when a
+  vetted package drops a permission another package's committed routes
+  import.
+- `routes/v1`: `package.path` and a route's `permissionGo`, in the schema,
+  the rules and the conformance files.
 - `Mount` panics when a route's `Auth` and `Permission` disagree.
-- The routes generator refuses routes packages that take permissions from
+- The routes generator refuses routes packages that import permissions from
   each other in a circle (they would import each other).
-- The toy shop's cancel route uses a permission the shop declares in Go, and
-  its order page has its own permission by default.
+- The toy shop's cancel route imports a permission the shop declares
+  (`CancelOrders from shop`), its orders page imports the API's
+  (`PermOrdersRead from apiroutes`), and its order page has its own
+  permission by default.
 
 ## [v0.6.0] - 2026-12-02
 

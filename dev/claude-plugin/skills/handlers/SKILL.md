@@ -1,6 +1,6 @@
 ---
 name: handlers
-description: How to use handlers (github.com/epistemer/handlers), neozp's route package, with //h: directives for admin pages, OpenAPI 3.0.x specs for JSON APIs, genx generators (routes, labels, permissions), authguard, the openapi adapter, Table.Search, handlerstest, and editor/agent tools. Use it when writing or checking //h: route directives, setting up genx.yaml with handlers gen/openapi/vet, wiring adminroutes.Register or apiroutes.Mount with authguard and oapi-codegen, handling handlers errors (ErrBadParam, ErrNotFound, ErrTooLarge, ErrInvalidRequest, ErrInvalidField, ErrPanic), recovering panics, redirecting with or without htmx, rendering error pages or carrying a flash message across a redirect (handlers/middleware: Recover, Redirect, HTMX, Boosted, ErrorPage, Flash), sharing a permission between routes packages (//h:perm <key> from <package>), naming a permission the app declares in Go (//h:perm <package>.<Name>) or giving one its text, implementing route search with Table.Search (Hit.Link) or reaching a route with parameters through Table.Link and a parameter's source (//h:param <name> from <key>, Param.Kind), testing routes with handlerstest and authtest, or configuring handlers lsp and hooks.
+description: How to use handlers (github.com/epistemer/handlers), neozp's route package, with //h: directives for admin pages, OpenAPI 3.0.x specs for JSON APIs, genx generators (routes, labels, permissions), authguard, the openapi adapter, Table.Search, handlerstest, and editor/agent tools. Use it when writing or checking //h: route directives, setting up genx.yaml with handlers gen/openapi/vet, wiring adminroutes.Register or apiroutes.Mount with authguard and oapi-codegen, handling handlers errors (ErrBadParam, ErrNotFound, ErrTooLarge, ErrInvalidRequest, ErrInvalidField, ErrPanic), recovering panics, redirecting with or without htmx, rendering error pages or carrying a flash message across a redirect (handlers/middleware: Recover, Redirect, HTMX, Boosted, ErrorPage, Flash), importing a permission declared in another routes package or in business code (//h:perm <Name> from <package>) or giving one its text, implementing route search with Table.Search (Hit.Link) or reaching a route with parameters through Table.Link and a parameter's source (//h:param <name> from <key>, Param.Kind), testing routes with handlerstest and authtest, or configuring handlers lsp and hooks.
 ---
 
 # Using handlers
@@ -58,7 +58,7 @@ func (h *H) Order(w http.ResponseWriter, r *http.Request, id ids.OrderID) error
 | `path` | starts `/`, no trailing `/` (unless `/`), `{name}` and trailing `{name...}`, no `{$}` | required |
 | `desc` | non-empty text | readable `key`, with warning |
 | `auth` | `public`, `session`, `unverified` | route's permission at `Verified` |
-| `perm` | `<key>`, `<key> <text>` (the permission's text), or `<key> from <package>` (a permission another routes package declares); only when `auth` is default or `unverified` | route's `key` |
+| `perm` | `<key>`, `<key> <text>` (the permission's text), or `<Name> from <package>` (v0.7.0: imports an exported `*access.Perm` declared elsewhere); only when `auth` is default or `unverified` | route's `key` |
 | `view` | none, or `true`; GET only | off (`false`) |
 | `search` | none, or `true`; GET only | off (`false`) |
 | `body` | `^[1-9][0-9]*(B\|KiB\|MiB\|GiB)$` (`512KiB`, `20MiB`, fits in `int64`, not on `GET`) | registration's `WithMaxBody` |
@@ -310,32 +310,31 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   the same. Without it: the route's text when one route of the declaring
   package uses it, else the readable key. Give shared permissions a text:
   it's what an admin sees when granting.
-- **Taking a permission from another routes package** (v0.4.0):
-  `//h:perm api.talks.review from apiroutes`, `x-permission: talks.review
-  from adminroutes`. `<package>` is the routes package's name (`-package`).
-  The word `from` after the key always makes a reference; nothing may follow
-  the package (`h:perm: write "h:perm <key> from <package>", with nothing
-  after`), and a text can't begin with "from". The taking routes agree with
-  the declaration on `unverified`; one grant then opens both surfaces.
-  Declaring a key in two packages is still an error. The `permissions`
-  generator (inside `go tool genx`) and `vet` check that the package exists
-  and declares the key; `gen` checks only its own file, so both can change
-  in one edit. `vet` takes a package's routes package name from its
-  committed routes file, or `<package>routes` before its first `gen`. Nothing is generated for a reference, and a binary that
-  mounts the taking package must link the declaring one, or `Register`
-  panics with authguard's `permission "<p>" isn't declared`.
-- **A permission the app declares in Go** (v0.7.0, A14):
-  `//h:perm shop.CancelOrders` names an exported `*access.Perm` variable of
-  a package the handler's file imports. Its key, text and level are the
+- **Importing a permission declared elsewhere** (v0.7.0, A14): one form,
+  `//h:perm <Name> from <package>`. `<Name>` is an exported `*access.Perm`
+  variable and `<package>` the name the handler's file imports its package
+  by: another routes package (`//h:perm PermOrdersRead from apiroutes`) or
+  business code (`//h:perm CancelOrders from shop`, where the shop declares
+  `var CancelOrders = access.Permission("orders.cancel", "Cancel orders")`).
+  A file whose only use of the package is the permission imports it blank
+  (`_ "example.com/shop/apiroutes"`). In OpenAPI there are no imports, so
+  `x-permission: PermOrdersRead from example.com/shop/apiroutes`. `gen`,
+  `vet` and the language server check that the variable exists (from the
+  package's types, or a routes package's committed routes file before its
+  Go is generated), so a missing or renamed one fails the build of the
+  routes, and `vet` on the declaring package fails when it drops one that
+  committed routes elsewhere import. Its key, text and level are the
   declaration's: nothing may follow it, and no `//h:auth unverified`.
-  Nothing is generated for it; the route table carries that variable.
-  Not in `x-permission`.
+  Nothing is generated for it; the route table carries that variable. The
+  v0.4.0 `<key> from <package>` and the `<package>.<Name>` forms are
+  retired, and their errors give the line to write
+  (`write "h:perm PermOrdersRead from apiroutes"`).
 - **The route table carries the permission itself** (v0.7.0, A14):
   `Route.Permission` is a `handlers.Perm` (`Key() string`), the generated
-  `Perm<Key>` variable, the declaring routes package's
-  (`apiroutes.PermOrdersRead`) or the Go one, so grants, checks and routes
-  meet at one Go value. Compare it with `==`, never by key. Routes
-  packages that take permissions from each other in a circle are an error.
+  `Perm<Key>` variable or the imported one (`apiroutes.PermOrdersRead`,
+  `shop.CancelOrders`), so grants, checks and routes meet at one Go value.
+  Compare it with `==`, never by key. Routes packages that import
+  permissions from each other in a circle are an error.
 - `authguard.New(a, ac)` panics if `a` or `ac` is nil. `Prepare` fails if
   any `Permission` route's permission isn't an `*access.Perm` that
   `access.Permissions()` holds.
@@ -458,8 +457,8 @@ link. ui's `ui/palette` does all of this for a command palette.
   be on the same receiver type.
 - **Declare a permission in one routes package:** declaring the same key in
   two `routes/v1` files fails `permissions` generation and `handlers vet`
-  (`...; declare it in one and take it from there with "from <package>"`).
-  Take it elsewhere with `from`.
+  (`...; declare it in one and import it from there with "h:perm Perm<Key> from <package>"`).
+  Import it elsewhere by its variable.
 - **Generated code is a separate package:** never pass `-out` to the handler
   package itself, and put custom path-parameter types in a separate package
   (e.g. `internal/ids`) so both packages can import them without a cycle.

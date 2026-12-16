@@ -24,7 +24,7 @@ var (
 )
 
 // CancelOrders is a permission the shop declares itself (A14). The admin
-// cancel route names it with //h:perm shop.CancelOrders, so the route
+// cancel route imports it with //h:perm CancelOrders from shop, so the route
 // table carries this very value, and the shop can grant or check it
 // anywhere.
 var CancelOrders = access.Permission("orders.cancel", "Cancel orders")

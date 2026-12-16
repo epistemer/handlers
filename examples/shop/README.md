@@ -53,7 +53,7 @@ go tool handlers vet -strict ./...
    }
    ```
 
-   The route gets its own permission, `adminroutes.PermOrdersRefund`, which `zz_adminroutes_permissions.go` declares and the route table carries. To change that, add one `//h:perm` line: `//h:perm orders.manage` shares a permission with the other routes that name it, `//h:perm shop.CancelOrders` uses a permission the shop declares in Go (`internal/shop`), and `//h:auth public` or `//h:auth session` asks for none.
+   The route gets its own permission, `adminroutes.PermOrdersRefund`, which `zz_adminroutes_permissions.go` declares and the route table carries. To change that, add one `//h:perm` line: `//h:perm orders.manage` shares a permission with the other routes that name it, `//h:perm CancelOrders from shop` imports a permission the shop declares itself (`internal/shop`), `//h:perm PermOrdersRead from apiroutes` imports the API's, and `//h:auth public` or `//h:auth session` asks for none.
 
 2. **Run `go tool genx`** from `examples/shop`:
 

@@ -191,7 +191,7 @@ M3 and M4 are independent and can run side by side.
 | ✓ | ID | Item | Size | Done when |
 |---|----|------|------|-----------|
 | ☑ | T1.1 | `Route.Permission` is the permission value (`handlers.Perm`, A14); the routes generator writes the variable; `Mount`, `authguard` and `handlerstest` take it | M | Generator goldens hold variables; `authguard` refuses a non-`*access.Perm` |
-| ☑ | T1.2 | `//h:perm <package>.<Name>`: a permission declared in Go, resolved and checked by `gen`, `vet` and the language server; `routes/v1` `package.path`, `permissionGo`, `alias` | M | Types cases for each refusal; the toy shop's cancel route uses one end to end |
+| ☑ | T1.2 | `//h:perm <Name> from <package>`: one form to import a permission declared in another routes package or in business code, resolved and checked by `gen`, `vet` and the language server; A7's `<key> from <package>` retired (breaking); `routes/v1` `package.path`, `permissionGo` | M | Types cases for each refusal; the toy shop's orders and cancel routes import one each, end to end |
 | ☐ | T1.3 | Release v0.7.0; the nested modules require it | S | Tags checked through the proxy |
 
 ## After v0.1.0 (backlog)

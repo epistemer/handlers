@@ -98,15 +98,11 @@ func Check(v any) error {
 	}
 
 	// package: required object
-	docPkgName := ""
 	if raw, ok := obj["package"]; !ok {
 		add("package", "required")
 	} else if pkg, ok := raw.(map[string]any); !ok {
 		add("package", "must be an object")
 	} else {
-		if nameRaw, ok := pkg["name"].(string); ok {
-			docPkgName = nameRaw
-		}
 		checkPackage(pkg, add)
 	}
 
@@ -170,7 +166,7 @@ func Check(v any) error {
 				add(loc, "must be an object")
 				continue
 			}
-			checkPermission(k, loc, p, docPkgName, usedPerms, seenPermKey, seenPermVar, add)
+			checkPermission(k, loc, p, usedPerms, seenPermKey, seenPermVar, add)
 		}
 	}
 
@@ -270,8 +266,8 @@ func checkPackage(pkg map[string]any, add func(loc, msg string)) {
 	}
 
 	if raw, ok := pkg["path"]; ok {
-		// A14: the routes package's import path, for a package that takes
-		// a permission from it.
+		// A14: the routes package's import path, so the generator can tell
+		// a route that imports one of its permissions.
 		if s, ok := raw.(string); !ok {
 			add("package.path", "must be a string")
 		} else if s == "" || strings.ContainsAny(s, " \t\\") || strings.HasPrefix(s, "/") || strings.HasSuffix(s, "/") {
@@ -444,8 +440,9 @@ func checkRoute(
 		}
 	}
 
-	// permissionGo (A14): a permission a Go package declares, in place of
-	// permission.
+	// permissionGo (A14): a permission declared elsewhere, in business code
+	// or another routes package, which the route imports by its Go
+	// variable, in place of permission.
 	rawGo, hasGo := r["permissionGo"]
 	if hasGo {
 		if auth != "permission" && auth != "" {
@@ -843,7 +840,7 @@ func checkParam(
 }
 
 // checkPermissionGo checks a route's permissionGo (A14): the import path,
-// the alias the routes package imports it by, and the exported name.
+// the alias the routes package imports it by, and the exported variable.
 func checkPermissionGo(loc string, m map[string]any, add func(loc, msg string)) {
 	if raw, ok := m["import"]; !ok {
 		add(loc+".import", "required")
@@ -872,7 +869,6 @@ func checkPermission(
 	k int,
 	loc string,
 	p map[string]any,
-	docPkgName string,
 	usedPerms map[string]bool,
 	seenPermKey, seenPermVar map[string]int,
 	add func(loc, msg string),
@@ -897,36 +893,16 @@ func checkPermission(
 		}
 	}
 
-	rawFrom, hasFrom := p["from"]
-	if hasFrom {
-		if s, ok := rawFrom.(string); !ok {
-			add(loc+".from", "must be a string")
-		} else if s == "" {
-			add(loc+".from", "must not be empty")
-		} else if token.IsKeyword(s) {
-			add(loc+".from", fmt.Sprintf("%q is a Go keyword", s))
-		} else if !token.IsIdentifier(s) {
-			add(loc+".from", fmt.Sprintf("%q is not a Go identifier", s))
-		} else if s == "_" {
-			add(loc+".from", `"_"`+" is the blank identifier")
-		} else if docPkgName != "" && s == docPkgName {
-			add(loc+".from", fmt.Sprintf("%q is the document's own package name", s))
-		}
+	// Rule 13 (A14): a permission declared elsewhere is imported by the
+	// route, with permissionGo; this list holds the document's own.
+	if _, ok := p["from"]; ok {
+		add(loc+".from", "retired: a route imports a permission declared elsewhere with permissionGo")
+	}
+	if _, ok := p["alias"]; ok {
+		add(loc+".alias", "retired: a route imports a permission declared elsewhere with permissionGo")
+	}
 
-		if raw, ok := p["alias"]; ok {
-			if a, ok := raw.(string); !ok {
-				add(loc+".alias", "must be a string")
-			} else if !token.IsIdentifier(a) || a == "_" {
-				add(loc+".alias", fmt.Sprintf("%q is not a Go identifier", a))
-			}
-		}
-		if _, ok := p["var"]; ok {
-			add(loc+".var", "must be absent with from")
-		}
-		if _, ok := p["text"]; ok {
-			add(loc+".text", "must be absent with from")
-		}
-	} else {
+	{
 		// var: Go identifier starting with Perm
 		if raw, ok := p["var"]; !ok {
 			add(loc+".var", "required")

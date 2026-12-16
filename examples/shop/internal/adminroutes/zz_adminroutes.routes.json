@@ -106,7 +106,11 @@
       "view": true,
       "search": true,
       "params": [],
-      "permission": "orders.read"
+      "permissionGo": {
+        "import": "github.com/epistemer/handlers/examples/shop/apiroutes",
+        "alias": "apiroutes",
+        "name": "PermOrdersRead"
+      }
     },
     {
       "key": "orders.detail",
@@ -178,12 +182,6 @@
     }
   ],
   "permissions": [
-    {
-      "key": "orders.read",
-      "from": "apiroutes",
-      "alias": "apiroutes",
-      "level": "verified"
-    },
     {
       "key": "orders.detail",
       "var": "PermOrdersDetail",

@@ -34,15 +34,25 @@ is built, not when it runs or in review.
    auth, which it deliberately doesn't.
 3. Make `Route.Permission` a small interface, `handlers.Perm`
    (`Key() string`), which `*access.Perm` implements; the generated table
-   holds the variable itself; `//h:perm <package>.<Name>` names an exported
-   `*access.Perm` a Go package declares.
+   holds the variable itself; `//h:perm <Name> from <package>` imports an
+   exported `*access.Perm` declared elsewhere.
 
 ## Decision
 
 Option 3. The generated table holds the permission's variable, the guard
-checks that very value, and a handler can name a permission an app declares
-in Go with `//h:perm <package>.<Name>`, resolved and checked by `gen` and
-`vet` like a parameter's type.
+checks that very value, and a handler imports a permission declared
+elsewhere with `//h:perm <Name> from <package>`, resolved and checked by
+`gen` and `vet` like a parameter's type.
+
+Importing has one form, whatever declares the permission (decided by
+epistemer on 2026-12-16): `<Name>` is the exported `*access.Perm`
+variable and `<package>` a package the handler's file imports, either a
+routes package (`PermOrdersRead from apiroutes`) or business code
+(`CancelOrders from shop`). A7's `<key> from <package>`, which named a
+routes package's permission by its key string, and the draft
+`<package>.<Name>` are retired, each with an error giving the line to
+write instead. In an OpenAPI file, which has no imports, `<package>` is
+the whole import path.
 
 ## Consequences
 
@@ -50,16 +60,22 @@ in Go with `//h:perm <package>.<Name>`, resolved and checked by `gen` and
   grants it and in the code that checks it: renaming or deleting it breaks
   the build, not a request.
 - The default stays: every handler gets its own permission, generated in
-  its routes package. The Go form is for a permission the app already
-  declares; key sharing and `from` stay for permissions declared by routes.
-- A routes package imports the routes packages it takes permissions from,
-  so `routes/v1` carries `package.path`, and routes packages that take from
+  its routes package. Directives only change that default: share one in the
+  package by naming its key, opt out with `auth public` or `session`, or
+  import one declared elsewhere.
+- No permission is named across packages by a string: a missing or renamed
+  one fails `gen`, `vet` and the build. A routes package whose Go isn't
+  generated yet is checked from its committed routes file.
+- Breaking (v0.7.0): `routes/v1` permissions lose `from` and `alias`; a
+  route that imports carries `permissionGo`. Regenerating removes the old
+  entries, and the baseline check doesn't count them as dropped grants.
+- A routes package imports the packages it imports permissions from, so
+  `routes/v1` carries `package.path`, and routes packages that import from
   each other in a circle are an error (they would import each other).
 - `Route.Permission` changes type: v0.7.0. `handlerstest.Guard.Granted` is
   keyed by the value; `handlerstest.Perm(key)` makes one for tests.
 - `authguard` refuses a permission that isn't an `*access.Perm` that access
   declares, at registration.
-- The Go form is refused in OpenAPI's `x-permission`: a spec is not Go.
 - A handler file must import the package it names, as Go code would. A file
-  that names it only in the directive needs a use of it (Go refuses an
-  unused import).
+  whose only use of the package is the permission imports it blank
+  (`_ "…/apiroutes"`), and the directive names it by the package's name.

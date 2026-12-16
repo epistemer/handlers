@@ -166,7 +166,7 @@ func (h *H) Category(w http.ResponseWriter, r *http.Request, id int64) error {
 | `path` | starts with `/`; doesn't end with `/` unless it is `/`; `ServeMux` wildcards `{name}` and, last, `{name...}`; no `{$}` | required |
 | `desc` | text, not empty | the key made readable (§13.3), with a warning |
 | `auth` | `public`, `session`, `unverified` | the route's permission at `Verified` |
-| `perm` | `<key>`; (A7) `<key> <text>`, the permission's text; (A7) `<key> from <package>`, a permission another routes package declares; (A14) `<package>.<Name>`, an exported `*access.Perm` variable a Go package declares | the route's key |
+| `perm` | `<key>`; (A7) `<key> <text>`, the permission's text; (A14) `<Name> from <package>`, a permission declared elsewhere, imported by its exported Go variable. (A14, breaking) A7's `<key> from <package>` and v0.7.0's draft `<package>.<Name>` are retired | the route's key |
 | `view` | none, or `true`; (A9) GET routes only | off |
 | `search` | none, or `true`; (A9) GET routes only | off |
 | `entity` | another route's key, in the same package, not its own. (A9) Retired: an error naming `//h:param <name> from <key>` | none |
@@ -181,25 +181,25 @@ func (h *H) Category(w http.ResponseWriter, r *http.Request, id int64) error {
   to its step-up, as it does for `ErrNoSession`.
 - `unverified` declares the route's permission at `auth.Unverified`.
 - `perm` is only for routes whose `auth` is the default or `unverified`.
-- (A7) `perm`'s value is `<key> from <package>` when the word after the
-  key is `from` (then exactly one Go identifier must follow), else
-  `<key> <text>` when more follows, else `<key>`. A text can't begin with
-  the word "from". With `from`, the route takes the permission that
-  the routes package named `<package>` (its `-package`) declares, and this
-  package declares nothing for it. The `permissions` generator and `vet`
-  check that the package exists and declares it (§9); `gen` checks only
-  its own file.
-- (A14) `perm`'s value is the Go form `<package>.<Name>` when it matches
-  `^[A-Za-z_][A-Za-z0-9_]*\.[A-Z][A-Za-z0-9_]*$`: `<package>` is an
-  import of the handler's file, as Go code would write it, and `<Name>` an
-  exported variable of type `*access.Perm` that package declares. Its key,
-  text and level are the declaration's, so nothing may follow it and the
-  route can't be `unverified`. The routes package imports the package and
-  its table carries the variable; nothing is declared for it.
+- (A14) `perm`'s value imports a permission when it starts with an
+  exported Go identifier: `<Name> from <package>`, with nothing after.
+  `<package>` is the name the handler's file imports a package by, as Go
+  code would write it (a blank import, for a file whose only use of the
+  package is the permission, goes by the package's own name), and
+  `<Name>` is an exported variable of type `*access.Perm` that package
+  declares: a routes package's generated `Perm…` variable, or a permission
+  business code declares with `access.Permission`. `gen`, `vet` and the
+  language server check that it exists, from the package's type
+  information, or, for a routes package whose Go isn't generated yet,
+  from its committed routes file; a missing one fails the build of the
+  routes. Its key, text and level are the declaration's, so the route
+  can't be `unverified`. The routes package imports the package and its
+  table carries the variable; nothing is declared for it.
+- Otherwise `perm`'s value is `<key> <text>` when more follows the key,
+  else `<key>`: a permission this package declares, shared by every route
+  of the package that names the key.
 - (A7) Routes of one package that give a permission a text give the same
-  one. A permission is declared or taken in a package, not both, and taken
-  from one package only.
-  Routes that share one must agree on `unverified`.
+  one. Routes that share one must agree on `unverified`.
 - Parameter types: `string`, `bool`, the integer types other than `uintptr`, a type whose
   underlying type is one of those, or a type `T` with `*T` implementing
   `encoding.TextUnmarshaler` and `T` implementing `encoding.TextMarshaler`;
@@ -248,17 +248,15 @@ kinds is reported; otherwise the first error, as `doesn't type-check`.
 | `param` | `h:param: write "h:param <name> label <text>"` · `h:param: no parameter <name>`. (A9) the first becomes `h:param: write "h:param <name> [from <key>] [label <text>]"`; `from`'s diagnostics are in ADR 0008 §7 |
 | `perm` with `public` or `session` | `h:perm needs a permission route, not auth <auth>` |
 | Routes sharing a permission disagree on `unverified` | `permission "<k>": <key a> is unverified and <key b> isn't` |
-| (A7) `from` naming this package | `h:perm: <package> is this routes package; declare the permission here` |
-| (A7) `from` not followed by exactly one Go identifier | `h:perm: write "h:perm <key> from <package>", with nothing after` |
 | (A7) Two texts for one permission | `permission "<k>": text "<b>" differs from "<a>" at <file>:<line>` |
-| (A7) Declared and taken in one package | `permission "<k>" is declared in this package at <file>:<line>, so it can't be taken from <package>` |
-| (A7) Taken from two packages | `permission "<k>" is taken from <other> at <file>:<line>, not <package>` |
-| (A14) Text after the Go form | `h:perm: <package>.<Name> is declared in Go, with its text: write nothing after it` |
-| (A14) The Go form with `auth unverified` | `h:perm <package>.<Name>: its level is set where it is declared, not by h:auth unverified` |
-| (A14) `<package>` not an import of the handler's file | `h:perm <package>.<Name>: <package> isn't imported by <file>` |
-| (A14) `<package>` is this routes package | `h:perm <package>.<Name>: <package> is this package's routes package: write the permission's key` |
-| (A14) The package doesn't load, or doesn't declare `<Name>` | `h:perm <package>.<Name>: <path> can't be loaded` · `h:perm <package>.<Name>: <path> declares no <Name>` |
-| (A14) `<Name>` isn't a `*access.Perm` variable | `h:perm <package>.<Name>: <package>.<Name> is <declaration>, not a variable of type *access.Perm` |
+| (A14) A retired form: `<key> from <package>`, `<package>.<Name>` | `h:perm <key> from <package>: import the permission by its Go variable: write "h:perm Perm<Key> from <package>"` · `h:perm <package>.<Name>: write "h:perm <Name> from <package>"` |
+| (A14) A Go name with no `from <package>` | `h:perm: "<Name>" is not a key; to import a permission, write "h:perm <Name> from <package>"` · `h:perm <Name>: write "h:perm <Name> from <package>", with nothing after` |
+| (A14) `<package>` isn't a package name | `h:perm <Name> from <package>: "<package>" is not a package name` |
+| (A14) An import with `auth unverified` | `h:perm <Name> from <package>: its level is set where it is declared, not by h:auth unverified` |
+| (A14) `<package>` not an import of the handler's file | `h:perm <Name> from <package>: <package> isn't imported by <file>` |
+| (A14) `<package>` is this routes package | `h:perm <Name> from <package>: <package> is this package's routes package: write the permission's key` |
+| (A14) The package doesn't load, or doesn't declare `<Name>` | `h:perm <Name> from <package>: <path> can't be loaded` · `h:perm <Name> from <package>: <path> declares no <Name>` · `h:perm <Name> from <package>: <path> declares no permission <Name>` (a routes file) |
+| (A14) `<Name>` isn't a `*access.Perm` variable | `h:perm <Name> from <package>: <package>.<Name> is <declaration>, not a variable of type *access.Perm` |
 | Directives on two types | `directives on <A> and <B>: one handler type per package` |
 | A missing directive | `missing h:<name>` (key, method, path) |
 | Directives outside a doc comment | `directives must be the doc comment of a handler method` |
@@ -358,12 +356,12 @@ Messages are `<spec>: <location>: <message>`, the location as
 | `x-auth` with `x-permission` | `<M> <p>: x-auth: session takes no x-permission` |
 | `x-auth` other than `session` | `<M> <p>: x-auth must be session` |
 | `x-permission`, `x-route-key` or `-key-prefix` not a key | `<M> <p>: x-permission "<v>" is not a key` · `<M> <p>: x-route-key "<v>" is not a key` · `-key-prefix "<v>" is not a key` |
-| (A14) `x-permission` in `h:perm`'s Go form | `<M> <p>: x-permission "<v>" is a Go name: an OpenAPI file names a permission by its key` |
+| (A14) An import whose package doesn't load, is this routes package, or doesn't declare `<Name>` | `<M> <p>: x-permission <Name> from <path>: ` and §5.2's A14 message |
 | Two operations, one key | `<M> <p>: key "<k>" also from operationId "<a>"` |
 | An empty `x-label` | `<M> <p>: x-label is empty` |
 | `x-max-body` | `<M> <p>: x-max-body must be a string, as "20MiB"` · `<M> <p>: x-max-body: "<v>" is not a size: write a positive whole number and B, KiB, MiB or GiB, as 20MiB` · `<M> <p>: x-max-body: "<v>" is larger than a body can be` · `<M> <p>: x-max-body on a GET route, which has no body` |
 | An operation name equal to a label or permission variable | as §5.2 |
-| (A7) `x-permission`: `from` naming this package, two texts, declared and taken, taken from two | `<M> <p>: ` and §5.2's A7 messages, with `x-permission:` for `h:perm:`, and `<M> <p>` in place of `<file>:<line>` |
+| (A7) `x-permission`: two texts; (A14) a retired form or a Go name with no `from` | `<M> <p>: ` and §5.2's messages, with `x-permission` for `h:perm`, `<import path>` for `<package>`, and `<M> <p>` in place of `<file>:<line>` |
 | An error response without the `Error` schema | `<M> <p>: response <code> doesn't use #/components/schemas/Error` (every `4XX`, `5XX` and `default` response with a JSON body) |
 | `Error` missing or wrong | `components/schemas/Error: needs string properties code and message` |
 | A path the mux can't route | `<M> <p>: path parameter "<n>" is not a Go identifier` · `<M> <p>: parameter {<n>} doesn't fill its segment` · `<M> <p>: parameter "<n>" sets allowReserved` |
@@ -380,7 +378,7 @@ are resolved before any check. `openapi -check` fails as `gen -check` does.
 | Extension | On | Means |
 |---|---|---|
 | `x-route-key` | operation | The whole route key (no `-key-prefix`), pinned across an `operationId` rename |
-| `x-permission` | operation | The permission's whole key; default the route key. (A7) As `perm`'s value (§4.2): `<key>`, `<key> <text>`, or `<key> from <package>` |
+| `x-permission` | operation | The permission's whole key; default the route key. As `perm`'s value (§4.2): `<key>`, (A7) `<key> <text>`, or (A14) `<Name> from <import path>`: an OpenAPI file has no imports, so it names the package by its whole import path (`PermOrdersRead from example.com/shop/internal/adminroutes`) |
 | `x-auth: session` | operation | A signed-in session without a permission |
 | `x-label` | operation, path parameter | The label text; default the operation's `summary`, else the `operationId` made readable; a parameter's name made readable |
 | `x-within` | operation | (A11) As `within`'s value (`5m`): how fresh the proof must be; not on a public operation |
@@ -420,13 +418,13 @@ Go names, resolved by the producer:
 | Permission `var` | `Perm` + the key split at `.`, `_` and `-`, each part's first letter upper-cased (`pricingPlans.fees` → `PermPricingPlansFees`) |
 | `type`, `import`, `alias` | The parameter's type as the generated package spells it (`shop.OrderID`), its package's import path (`""` for predeclared types) and the qualifier it is imported as. Aliases are the package's name, numbered on a collision (`shop2`), and never a name under which the generated file imports its own packages (`handlers`, `http`, `strconv`, `url`, `access`, `auth`, `openapi`, `openapi3`) |
 | `parse` | `text` for a text type; else the underlying type: `string`, `bool`, `int`, `int8` … `int64`, `uint`, `uint8` … `uint64` |
-| Permission `from` | (A7) Optional: the name of the routes package that declares it, never the file's own. An entry with `from` has `key` and `level` (the taking routes'), and no `var` or `text` |
+| Permission `from` | (A7) Retired in v0.7.0 (A14, breaking): `permissions` lists only what the file's package declares, each with `key`, `var`, `text` and `level`; a route imports a permission declared elsewhere with `permissionGo` |
 | Parameter `from` | (A9) Optional: the key of a GET route of the same file without parameters, never the parameter's own route. A route's `entity` is no longer written |
 | `maxBody` | Optional integer of bytes (at least 1, absent on a `GET` route), from `//h:body` or `x-max-body` |
 | `withinSeconds` | (A11) Optional integer from 1 to 86400 (not on a public route), from `//h:within` or `x-within` |
-| `package.path` | (A14) Optional: the routes package's import path, so a package that takes a permission from it can import it. Both producers write it |
-| Route `permissionGo` | (A14) In place of `permission`, for `//h:perm <package>.<Name>`: `import` (the package's path), `alias` (as for a parameter's) and `name` (the exported variable) |
-| Permission `alias` | (A14) Optional, with `from`: the qualifier the routes package imports the declaring routes package as |
+| `package.path` | (A14) Optional: the routes package's import path, so the routes generator can match a route's `permissionGo` to the routes file that declares it. Both producers write it |
+| Route `permissionGo` | (A14) In place of `permission`, for `//h:perm <Name> from <package>` and `x-permission: <Name> from <import path>`: `import` (the package's path), `alias` (as for a parameter's) and `name` (the exported variable) |
+| Permission `alias` | (A7) Retired with `from` (A14) |
 | `source` | The handler package's directory, or the spec's path, relative to the module root |
 
 ## 9. Generators
@@ -435,9 +433,9 @@ In `github.com/epistemer/handlers`'s `genx.meta.yaml`. No parameters.
 
 | Generator | Needs | Writes |
 |---|---|---|
-| `routes` | `routes/v1` | `<dir>/zz_<package>_routes.go` per routes file (§10). (A14) A route's `Permission` is its permission's variable: its own, the taking routes package's (`apiroutes.PermOrdersRead`, which needs that file's `package.path`) or `permissionGo`'s. Routes packages that take permissions from each other in a circle stop it with `routes: <package> takes a permission from a routes package that takes one back from it: declare the permissions they share in one of them, or in Go` |
+| `routes` | `routes/v1` | `<dir>/zz_<package>_routes.go` per routes file (§10). (A14) A route's `Permission` is its permission's variable: the routes package's own, or `permissionGo`'s (`apiroutes.PermOrdersRead`, `shop.CancelOrders`). A `permissionGo` naming another routes file of the run is checked against it: `routes: <dir>: <key> imports <Name> from its own routes package: name the permission by its key` · `routes: <dir>: <key> imports <Name> from <dir b>, which declares no such permission`. Routes packages that import permissions from each other in a circle stop it with `routes: <dirs> imports a permission from a routes package that imports one back from it: declare the permissions they share in one of them, or in business code` |
 | `labels` | `routes/v1` | emits `labels/v1`: `<dir>/zz_<package>.labels.json` (§13) |
-| `permissions` | `routes/v1` | `<dir>/zz_<package>_permissions.go` per routes file that declares a permission (an entry without `from`). A key declared in two routes files stops it with `permission "<k>" is in <dir a> and <dir b>; declare it in one and take it from there with "from <package>"` (A7). (A7) A taken permission stops it with `permission "<k>" in <dir>: no routes package <P>` · `permission "<k>" in <dir>: two routes packages are named <P>, in <dir a> and <dir b>` · `permission "<k>" in <dir>: <P> doesn't declare it` · `permission "<k>" in <dir>: <key> is unverified and the declaration in <P> isn't` (or `isn't unverified and the declaration in <P> is`). `vet` gives the same messages at the taking route |
+| `permissions` | `routes/v1` | `<dir>/zz_<package>_permissions.go` per routes file that declares a permission. A key declared in two routes files stops it with `permission "<k>" is in <dir a> and <dir b>; declare it in one and import it from there by its variable`; `vet` says the same at the second, as `...; declare it in one and import it from there with "h:perm Perm<Key> from <package>"`, and checks every committed route that imports a permission from a vetted package: `h:perm <Name> from <package> in <dir>: <dir b> declares no permission <Name>` |
 
 ## 10. Generated Go
 
@@ -987,8 +985,8 @@ No `meta`.
 routes file declares: the key `permission.<key>` in i18n, registered by
 auth. A permission's text is (A7) the text its routes give after the key;
 else its route's text when one route of the declaring package uses it;
-else its key made readable. (A7) Routes that take it from another package
-don't count, and get nothing generated.
+else its key made readable. (A14) Routes that import it from another
+package don't count, and get nothing generated.
 
 ### 13.3 Readable text
 
@@ -1030,9 +1028,8 @@ but not with `==`: it points at the table's copy of the route.
   names (`body` included), values (the four `body` units included) and
   parameter names; hover (`body` shows the byte count, as `20MiB = 20 971 520 bytes`);
   definition for `from`'s key (A9; for `entity` before). It negotiates UTF-8 positions when the client
-  offers them, else UTF-16. Its directive pass has vet's context (the routes
-  package's name, and the committed routes of other packages that take its
-  permissions), read when a file of a handler package is opened or saved
+  offers them, else UTF-16. Its directive pass has vet's context (A14: how many
+  committed routes of other packages import each of its permissions), read when a file of a handler package is opened or saved
   (v0.5.2); it is advisory, and `vet`, the hook and `gen` are the checks.
 - `dev/vscode`: the VS Code extension, a client of `handlers lsp`, with the
   TextMate grammar for directives.
@@ -1063,4 +1060,4 @@ client SDK pipeline; a language server in the Claude Code plugin.
 - **A11** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F52): a route can ask for a fresh proof: `//h:within <duration>` (or `x-within` on the API), carried in `routes/v1` `withinSeconds` and `Route.Within`, checked by `vet` (a window of 1s to 24h in whole seconds; not on a public route). `authguard` turns it into `auth.Within` (A13); `handlerstest.Guard` fakes it with `ProofAge` and `ErrStale`. The design is [ADR 0009](adr/0009-fresh-proof-and-not-yet-links.md). The route's window, not the permission's: routes sharing a permission may differ.
 - **A12** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F37, recurred in every part of I3): `handlers gen` no longer refuses a link to a builder of the package it is about to write, or an import of that package before it exists, which A6 made an error. `gen` writes only the route table, and the builders come after it from the routes generator, so it cannot check the link itself: `vet`, which runs after generation, and the compiler are the check. Every other type error still stops `gen`. Changes A6's refusal; `vet` and the language server keep A6's messages. See ADR 0009.
 - **A13** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F56, auth's A33 and `auth/apikey`): `authguard.New` takes options; `WithAPIKeys(keys, header, …)` admits a key on a permission route of the JSON surface (verify, scope and owner, never a session route, a page or a route with a window), `KeyFrom`, a per-client limit on wrong keys, `ErrTooManyKeys`, `ErrKeyUnavailable`, `ErrNeedsPerson`; `Guard.Check` may replace `*r` (§11.2). `authguard` requires auth v0.5.0 and `auth/apikey` v0.1.0. The window of A11 becomes `auth.Within` in the same module.
-- **A14** (2026-12-16, for v0.7.0, decided by epistemer on 2026-12-16): the route table carries the permission itself, not its key. `Route.Permission` is a `handlers.Perm` (`Key() string`), which `*access.Perm` implements, so the root module still doesn't require auth; the routes template writes the generated variable (`PermOrdersManage`), the variable of the routes package a permission is taken from (`apiroutes.PermOrdersRead`), or a permission a Go package declares. `//h:perm <package>.<Name>` names that last kind: an exported `*access.Perm` of a package the handler's file imports, checked by `gen` and `vet` (§4.2). `routes/v1` gains `package.path`, a route's `permissionGo` (`import`, `alias`, `name`) and a taken permission's `alias`; routes packages that take permissions from each other in a circle are an error of the routes generator (they would import each other). `Mount` panics when a route's `Auth` and `Permission` disagree; `authguard` checks the `*access.Perm` by identity and refuses any other value; `handlerstest.Guard.Granted` is keyed by the value, with `handlerstest.Perm` for tests. Every handler still gets its own permission by default, and `perm` and `auth` only change that default: share one, opt out, or use one declared elsewhere. The design is [ADR 0010](adr/0010-typed-route-permissions.md).
+- **A14** (2026-12-16, for v0.7.0, decided by epistemer on 2026-12-16): the route table carries the permission itself, not its key. `Route.Permission` is a `handlers.Perm` (`Key() string`), which `*access.Perm` implements, so the root module still doesn't require auth; the routes template writes the generated variable (`PermOrdersManage`), or the variable of a permission declared elsewhere: another routes package's (`apiroutes.PermOrdersRead`) or one business code declares (`shop.CancelOrders`). Importing a permission has one form, `//h:perm <Name> from <package>` (`x-permission: <Name> from <import path>`): an exported `*access.Perm` of a package the handler's file imports, checked by `gen`, `vet` and the language server, so a missing one fails the build of the routes (§4.2). **Breaking:** A7's `<key> from <package>` is retired, with an error that gives the line to write instead; `routes/v1` permissions lose `from` and `alias`, and gain `package.path` and a route's `permissionGo` (`import`, `alias`, `name`); routes packages that import permissions from each other in a circle are an error of the routes generator (they would import each other). `Mount` panics when a route's `Auth` and `Permission` disagree; `authguard` checks the `*access.Perm` by identity and refuses any other value; `handlerstest.Guard.Granted` is keyed by the value, with `handlerstest.Perm` for tests. Every handler still gets its own permission by default, and `perm` and `auth` only change that default: share one, opt out, or use one declared elsewhere. The design is [ADR 0010](adr/0010-typed-route-permissions.md).
