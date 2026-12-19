@@ -3,6 +3,22 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-19 — A14: authguard over any permission store
+
+- **Asked for by:** zaynpay, whose groups live in PostgreSQL through
+  `auth/accesspg`: authguard took only `auth/access`'s own `*Access`, so its
+  routes and API keys couldn't use it (zaynpay's R0 postmortem, finding 7).
+- **Landed** (pull request, not merged): `authguard.Permissions`, the
+  interface `New` now takes; a key's check goes through its `Check`.
+  auth's pull request adds `accesspg`'s `Pooled`, which satisfies it.
+- **Decided for you (defaults):** an interface in `authguard`, not in
+  `auth/access`, so no auth root release is needed; the key rule of
+  `apikey.Key.Can` is applied here over the interface rather than changing
+  `Key.Can`'s signature; `*access.Access` keeps working with no change.
+- **Review:** waiting for the other model family (zaynpay's review list).
+- **Release:** `authguard/v0.7.0` once merged.
+- **Waiting on epistemer:** nothing.
+
 ## 2026-12-02 — v0.6.0: a fresh-proof window, links that aren't errors yet, API keys
 
 - **Asked by you:** neozp D13 (2026-12-02): Confab's F52, F37 and the handlers

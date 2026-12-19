@@ -326,6 +326,11 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   panics with authguard's `permission "<p>" isn't declared`.
 - `authguard.New(a, ac)` panics if `a` or `ac` is nil. `Prepare` fails if
   any `Permission` route's key is not declared in `access.Permissions()`.
+- **`ac` is any `authguard.Permissions`** (`Can`, `Check`; authguard v0.7.0,
+  A14): `auth/access`'s `*Access`, or, when the groups live in PostgreSQL,
+  `auth/accesspg`'s `ac.Pooled()` (accesspg v0.2.0). API keys are judged
+  through the same store: the key's scopes grant the permission and its
+  owner holds it there.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, and refuses `Public`. Refusals (`ErrNoSession` 401,
   `ErrNotVerified`/`ErrStale`/`ErrForbidden` 403) flow to the error writer.

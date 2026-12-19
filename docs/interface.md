@@ -661,7 +661,14 @@ package authguard // import "github.com/epistemer/handlers/authguard"
 // `authguard: route "<key>": permission "<p>" isn't declared`.
 // (A11) A route with a Within window also needs a proof made no longer ago
 // (auth.Within): an older one is auth.ErrStale.
-func New(a *auth.Auth, ac *access.Access, opts ...Option) handlers.Guard
+func New(a *auth.Auth, ac Permissions, opts ...Option) handlers.Guard
+
+// (A14) Permissions is the store that says who holds a permission:
+// auth/access's *Access, or auth/accesspg's Pooled.
+type Permissions interface {
+	Can(p *access.Perm) auth.Requirement
+	Check(ctx context.Context, id auth.UserID, p *access.Perm) error
+}
 
 type Option func(*guard)
 
@@ -1042,3 +1049,4 @@ client SDK pipeline; a language server in the Claude Code plugin.
 - **A11** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F52): a route can ask for a fresh proof: `//h:within <duration>` (or `x-within` on the API), carried in `routes/v1` `withinSeconds` and `Route.Within`, checked by `vet` (a window of 1s to 24h in whole seconds; not on a public route). `authguard` turns it into `auth.Within` (A13); `handlerstest.Guard` fakes it with `ProofAge` and `ErrStale`. The design is [ADR 0009](adr/0009-fresh-proof-and-not-yet-links.md). The route's window, not the permission's: routes sharing a permission may differ.
 - **A12** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F37, recurred in every part of I3): `handlers gen` no longer refuses a link to a builder of the package it is about to write, or an import of that package before it exists, which A6 made an error. `gen` writes only the route table, and the builders come after it from the routes generator, so it cannot check the link itself: `vet`, which runs after generation, and the compiler are the check. Every other type error still stops `gen`. Changes A6's refusal; `vet` and the language server keep A6's messages. See ADR 0009.
 - **A13** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F56, auth's A33 and `auth/apikey`): `authguard.New` takes options; `WithAPIKeys(keys, header, …)` admits a key on a permission route of the JSON surface (verify, scope and owner, never a session route, a page or a route with a window), `KeyFrom`, a per-client limit on wrong keys, `ErrTooManyKeys`, `ErrKeyUnavailable`, `ErrNeedsPerson`; `Guard.Check` may replace `*r` (§11.2). `authguard` requires auth v0.5.0 and `auth/apikey` v0.1.0. The window of A11 becomes `auth.Within` in the same module.
+- **A14** (2026-12-19, for authguard v0.7.0, Claude, under neozp D19 and epistemer's standing rule to take the default; asked for by zaynpay, whose groups are in `auth/accesspg`): `authguard.New` takes a `Permissions` interface, `Can` and `Check(ctx, id, p)`, in place of `*access.Access`, which satisfies it, so existing calls compile unchanged. `auth/accesspg`'s `Pooled` (auth A48) satisfies it too. A key is judged as `apikey.Key.Can` judges it (unrevoked, `Key.Grants(p)`, not a scoped permission, the owner holds it) through `Permissions.Check`; `authguard` requires `auth/apikey` v0.2.0. A typed nil `*access.Access` still panics.
