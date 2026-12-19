@@ -777,6 +777,7 @@ func schemaTypeDesc(s *openapi3.Schema) string {
 
 func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, pkgName string, addErr func(loc, msg string)) (auth, permKey, permText, permFrom string, hasXPerm bool) {
 	isPublic := op.Security != nil && len(*op.Security) == 0
+	usesKey := false
 	if !isPublic {
 		var reqs openapi3.SecurityRequirements
 		if op.Security != nil {
@@ -806,8 +807,16 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 						addErr(loc, fmt.Sprintf("security names undeclared scheme %q", schemeName))
 						continue
 					}
-					if ss.Value.Type != "http" || !strings.EqualFold(ss.Value.Scheme, "bearer") {
-						addErr(loc, fmt.Sprintf("scheme %q isn't http bearer", schemeName))
+					// A14: an API key in a header is what authguard's
+					// WithAPIKeys reads; a bearer token is a session's.
+					switch {
+					case ss.Value.Type == "http" && strings.EqualFold(ss.Value.Scheme, "bearer"):
+					case ss.Value.Type == "apiKey" && ss.Value.In == "header":
+						usesKey = true
+					case ss.Value.Type == "apiKey":
+						addErr(loc, fmt.Sprintf("scheme %q: an API key goes in a header", schemeName))
+					default:
+						addErr(loc, fmt.Sprintf("scheme %q is neither http bearer nor an API key in a header", schemeName))
 					}
 				}
 			}
@@ -833,6 +842,8 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 			addErr(loc, "x-auth must be session")
 		} else if hasXPermExt {
 			addErr(loc, "x-auth: session takes no x-permission")
+		} else if usesKey {
+			addErr(loc, "x-auth: session takes no API key: a key reaches only a permission route")
 		}
 		if hasXPermExt {
 			checkXPermValue(loc, rawPerm, pkgName, addErr)
