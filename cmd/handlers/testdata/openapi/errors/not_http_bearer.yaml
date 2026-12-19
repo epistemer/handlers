@@ -4,11 +4,11 @@ paths:
   /orders:
     get:
       operationId: listOrders
-      security: [{apiKeyAuth: []}]
+      security: [{basicAuth: []}]
       responses: {"200": {description: ok}}
 components:
   securitySchemes:
-    apiKeyAuth: {type: apiKey, in: header, name: X-API-Key}
+    basicAuth: {type: http, scheme: basic}
   schemas:
     Error:
       type: object

@@ -16,7 +16,11 @@ taken for you, what's next, and what's waiting on you.
   `apikey.Key.Can` is applied here over the interface rather than changing
   `Key.Can`'s signature; `*access.Access` keeps working with no change.
 - **Review:** waiting for the other model family (zaynpay's review list).
-- **Release:** `authguard/v0.7.0` once merged.
+- **Also:** `handlers openapi` refused every scheme but HTTP bearer, so a
+  spec couldn't say its keys go in `X-API-Key` as `WithAPIKeys` reads them.
+  It now accepts `type: apiKey, in: header`; an API key elsewhere or on a
+  session operation is an error, with fixtures for each message.
+- **Release:** `authguard/v0.7.0` and `cmd/v0.7.0` once merged.
 - **Waiting on epistemer:** nothing.
 
 ## 2026-12-02 — v0.6.0: a fresh-proof window, links that aren't errors yet, API keys

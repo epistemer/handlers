@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of `*access.Access`, which still satisfies it, so an app can check
   permissions held in PostgreSQL through `auth/accesspg`'s `Pooled` (A14).
   `authguard` requires `auth/apikey` v0.2.0. For `authguard/v0.7.0`.
+- `handlers openapi` accepts an API key in a header (`type: apiKey, in:
+  header`) as a security scheme beside HTTP bearer, the scheme `WithAPIKeys`
+  reads; the refusal for other schemes says so, and an API key on an
+  `x-auth: session` operation is an error (A14). For `cmd/v0.7.0`.
 
 ## [v0.6.0] - 2026-12-02
 
