@@ -1,6 +1,6 @@
 ---
 name: handlers
-description: How to use handlers (github.com/epistemer/handlers), neozp's route package, with //h: directives for admin pages, OpenAPI 3.0.x specs for JSON APIs, genx generators (routes, labels, permissions), typed URL builders and Perm*/L10n* values, authguard (with fresh-proof windows and API keys), the openapi adapter, Table.Search, handlerstest, and editor/agent tools. Use it when writing or checking //h: route directives, setting up genx.yaml with handlers gen/openapi/vet, wiring adminroutes.Register or apiroutes.Mount with authguard and oapi-codegen, linking to a route through its generated builder instead of a path or key string, handling handlers errors (ErrBadParam, ErrNotFound, ErrTooLarge, ErrInvalidRequest, ErrInvalidField, ErrPanic), recovering panics, redirecting with or without htmx, rendering error pages or carrying a flash message across a redirect (handlers/middleware: Recover, Redirect, HTMX, Boosted, ErrorPage, Flash), sharing a permission between routes packages (//h:perm <key> from <package>) or giving one its text, asking a dangerous route for a fresh proof (//h:within, x-within, auth.ErrStale), admitting API keys on the JSON surface (authguard.WithAPIKeys, KeyFrom, ErrTooManyKeys, ErrKeyUnavailable, ErrNeedsPerson), implementing route search with Table.Search (Hit.Link) or reaching a route with parameters through Table.Link and a parameter's source (//h:param <name> from <key>, Param.Kind), testing routes with handlerstest (Guard, ProofAge, AssertPublic) and authtest, or configuring handlers lsp and hooks.
+description: How to use handlers (github.com/epistemer/handlers), neozp's route package, with //h: directives for admin pages, OpenAPI 3.0.x specs for JSON APIs, genx generators (routes, labels, permissions), typed URL builders and Perm*/L10n* values, authguard (with fresh-proof windows and API keys), the openapi adapter, Table.Search, handlerstest, and editor/agent tools. Use it when writing or checking //h: route directives, setting up genx.yaml with handlers gen/openapi/vet, wiring adminroutes.Register or apiroutes.Mount with authguard and oapi-codegen, linking to a route through its generated builder instead of a path or key string, handling handlers errors (ErrBadParam, ErrNotFound, ErrTooLarge, ErrInvalidRequest, ErrInvalidField, ErrPanic), recovering panics, redirecting with or without htmx, rendering error pages or carrying a flash message across a redirect (handlers/middleware: Recover, Redirect, HTMX, Boosted, ErrorPage, Flash), sharing a permission between routes packages (//h:perm <key> from <package>) or giving one its text, asking a dangerous route for a fresh proof (//h:within, x-within, auth.ErrStale), admitting API keys on the JSON surface (v0.9.0: keyguard.New, KeyFrom, ErrNoKey, ErrTooManyKeys, ErrUnavailable; v0.8.0: authguard.WithAPIKeys), implementing route search with Table.Search (Hit.Link) or reaching a route with parameters through Table.Link and a parameter's source (//h:param <name> from <key>, Param.Kind), testing routes with handlerstest (Guard, ProofAge, AssertPublic) and authtest, or configuring handlers lsp and hooks.
 ---
 
 # Using handlers
@@ -10,7 +10,8 @@ Written for **handlers v0.8.0** (2026-12-20), with `cmd/v0.8.0`,
 `errors v0.1.0`, and (for `authguard`) `auth v0.5.0` and `auth/apikey v0.2.0`.
 main also holds v0.9.0 (A15, unreleased and breaking: the route table carries
 the permission itself, one import form `//h:perm <Name> from <package>`);
-lines marked v0.9.0 describe it, and v0.8.0's `//h:perm <key> from -` (A17)
+lines marked v0.9.0 describe it (it adds A18: one guard per kind of caller, the
+nested module `keyguard` for API keys), and v0.8.0's `//h:perm <key> from -` (A17)
 is retired there. Look at `go.mod`; if newer, read `CHANGELOG.md` in
 https://github.com/epistemer/handlers. `docs/interface.md` is the locked
 contract and `examples/shop` is a complete app with end-to-end tests; **the
@@ -292,10 +293,10 @@ place:
 - `ByKey(key)`, `Table.Link(key, values)`: for keys that arrive as data (a
   search hit's `Route.Key`, a palette's submit, `Param.Name`). From Go code,
   call the builder instead.
-- `handlerstest.Guard.Granted map[string]bool` and `AssertPublic(t, routes,
+- `handlerstest.Guard.Granted` (`map[string]bool` in v0.8.0, `map[handlers.Perm]bool` in v0.9.0) and `AssertPublic(t, routes,
   keys ...string)`: pass `PermX.Key()` and `Builder().Route().Key`, so a
   renamed or removed route stops the test from compiling.
-- `authguard.WithAPIKeys(keys, header)`: declare the header once,
+- `authguard.WithAPIKeys(keys, header)` (v0.8.0; `keyguard.New(keys, perms, header)` in v0.9.0): declare the header once,
   `const apiKeyHeader = "X-API-Key"`, and use it in wiring, docs and tests.
 - Your own route-adjacent names (a route group, a query parameter your
   handler reads) go in a package-level `const` of a named type:
@@ -368,10 +369,9 @@ for level, msg := range fl.Messages(ctx) { /* toast(level, msg.T(ctx)) */ }
 ## Permissions and `authguard`
 
 ```go
-const apiKeyHeader = "X-API-Key"
-
-guard := authguard.New(a, ac) // github.com/epistemer/handlers/authguard
-// With API keys on the JSON surface: authguard.New(a, ac, authguard.WithAPIKeys(keys, apiKeyHeader))
+guard := authguard.New(a, ac) // github.com/epistemer/handlers/authguard: sessions only (v0.9.0, A18)
+// API keys have their own guard and their own document (v0.9.0, A18):
+// keyGuard := keyguard.New(keys, perms, "X-API-Key") // github.com/epistemer/handlers/keyguard
 adminMux := http.NewServeMux()
 adminroutes.Register(adminMux, adminH, guard, handlers.WithErrors(admin.ErrorPage))
 root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
@@ -412,18 +412,23 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
 - `authguard.New(a, ac, opts...)` panics if `a` or `ac` is nil, a typed nil included. `Prepare` fails if
   any `Permission` route's permission isn't an `*access.Perm` that
   `access.Permissions()` holds.
-- **`ac` is any `authguard.Permissions`** (`Can`, `Check`; authguard v0.7.0,
-  A14): `auth/access`'s `*Access`, or, when the groups live in PostgreSQL,
-  `auth/accesspg`'s `ac.Pooled()` (accesspg v0.2.0). API keys are judged
-  through the same store: the key's scopes grant the permission and its
-  owner holds it there.
+- **`ac` is any `authguard.Permissions`** (`Can`; authguard v0.7.0, A14;
+  `Check` dropped in v0.9.0, A18): `auth/access`'s `*Access`, or, when the
+  groups live in PostgreSQL, `auth/accesspg`'s `ac.Pooled()` (accesspg
+  v0.2.0). API keys are not judged here: they go through `keyguard` and the
+  key owner's own record.
 - **An API's keys in the spec** (cmd v0.7.0, A14): declare
   `apiKey: {type: apiKey, in: header, name: X-API-Key}` under
   `securitySchemes` and name it in `security`, on permission operations only.
   `handlers openapi` refuses an API key in a query or cookie, one on an
   `x-auth: session` operation or with `x-within`, a requirement naming two
   schemes together, a header named `Authorization`, `Cookie` or empty, and
-  two key header names.
+  two key header names. (v0.9.0, A18) It also refuses an operation that
+  lists a key and a bearer scheme, and a document whose operations don't
+  all list the same kind; the routes file says `callers: keys` or
+  `callers: sessions`, and `Mount` asks for a `handlers.KeyGuard` or a
+  `handlers.SessionGuard` to match, so a key document on `authguard` fails
+  to compile.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, adds `auth.Within(rt.Within)` when the route has a window,
   and refuses `Public`. Refusals (`ErrNoSession` 401,
@@ -437,7 +442,8 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   (403); the app's error page redirects it to its step-up as it does
   `ErrNoSession`. The window is the route's, not the permission's: routes
   sharing a permission may differ.
-- **API keys** (`WithAPIKeys(keys *apikey.Store, header, opts...)`, `keys`
+- **API keys through authguard** (v0.8.0 only; v0.9.0 removes this for
+  `keyguard`, below) (`WithAPIKeys(keys *apikey.Store, header, opts...)`, `keys`
   from `auth/apikey`). A request to a *permission* route of the *JSON*
   surface carrying the header is judged as the key's, and no other: a
   wrong, unknown or revoked key is `apikey.ErrInvalid` (401); a store that
@@ -587,19 +593,49 @@ link. ui's `ui/palette` does all of this for a command palette.
 - **Keys and parameter names are permanent:** translations (`route.<key>`,
   `route_param.<key>.<param>`) and `auth/access` grants are keyed by them.
   Keep `-baseline origin/main` in CI so removals warn before merge.
-- **Write the handler and its link, then generate.** A route and the link
-  to its builder can be one edit and one `go tool genx`: `gen` writes the
-  table and the builders come after it. `vet` (run it after generating, as
-  `make check` does) and the compiler check the links, naming a missing
-  builder (`adminroutes.EventsDelete doesn't exist yet: generate the route
-  before linking to it`). Any other type error still stops `gen`.
-- **A key can't satisfy a window:** a route with `within` answers an API
-  key with `ErrNeedsPerson`. Leave `within` off routes meant for keys.
 - **Upgrading from v0.5.x:** a custom `Guard` gets requests `Mount` owns and
   may replace `*r` in `Check`; `authguard` needs auth v0.5.0 and
   `auth/apikey` v0.1.0. From v0.1.0: require v0.2.0+, run `go tool genx`
   first, then add `.URL()` where the compiler asks.
-- **A second surface in one app** (Confab's speaker portal):
+- **Write the handler and its link, then generate** (v0.6.0, A12). A route
+  and the link to its builder can be one edit and one `go tool genx`:
+  `handlers gen` writes the table and the builders come after it, so a link
+  to a builder the package is about to get isn't an error for `gen`. `handlers
+  vet` (run it after generating, as `make check` does) and the compiler are
+  the check that the links resolve, and `vet` names a missing builder
+  (`adminroutes.EventsDelete doesn't exist yet: generate the route before
+  linking to it`). Any other type error still stops `gen`.
+- **A dangerous route asks for a fresh proof with `//h:within 5m`** (v0.6.0,
+  A11; `x-within: 5m` on the API). The guard turns it into `auth.Within`: an
+  older proof is `auth.ErrStale` (403) and `Admit` doesn't admit the route,
+  so ui's actions hide it. The app's error page redirects `ErrStale` to its
+  step-up as it does `ErrNoSession`. The window is the route's, not the
+  permission's. A key can't satisfy a window: `keyguard` refuses such a
+  route when it is mounted, and `handlers openapi` refuses `x-within` with
+  an API key.
+- **One guard per kind of caller** (v0.9.0, A18, breaking): people sign in
+  and come in through `authguard`, a `handlers.SessionGuard`; programs call
+  with an API key and come in through `keyguard`, a `handlers.KeyGuard`.
+  Never one guard for both: a key must never reach permissions that people
+  hold through groups. `authguard` ignores an API key header (a key alone is
+  `ErrNoSession`); its `Permissions` is `Can` alone.
+- **API keys** (v0.9.0, A18): their own OpenAPI document whose operations
+  all list `type: apiKey, in: header` (a document that mixes bearer and key
+  is a `handlers openapi` error), so its generated `Mount` asks for a
+  `handlers.KeyGuard`. Mount it on its own mux with no `a.Load`, behind
+  `keyguard.New(keys, perms, "X-API-Key")`: `keys` an `auth/apikey` store,
+  `perms` a `keyguard.Permissions` whose `Check(ctx, owner, p)` answers from
+  the key owner's own record (a device's rights, a partner's grants), not
+  from staff groups. Run `keyguardtest.Run` on that store. A permission
+  route with no key is 401 (`keyguard.ErrNoKey`), a wrong or revoked key
+  401, no scope or no right 403, ten wrong keys a minute from one client 429
+  (`keyguard.Limit`, `keyguard.Client` behind a proxy), a store that is down
+  503 (`keyguard.ErrUnavailable`); the handler reads
+  `keyguard.KeyFrom(r.Context())`. `keyguard` refuses, at mount, a session
+  route, a page and a route with a window. In tests, wrap the fake as
+  `handlerstest.KeyGuard{Guard: g}` or `handlerstest.SessionGuard{Guard: g}`;
+  `handlerstest.Guard` has `ProofAge` and `ErrStale` to test a window.
+- **A second surface in one app** (Confab's speaker portal, findings F48):
   a second routes package (`-prefix /portal`, its own handler type and
   `genx.yaml` producer, its own `Register` on its own mux behind the same
   `a.Load(auth.Cookie())`). Share one auth, one guard and one flash; keep per

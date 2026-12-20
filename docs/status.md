@@ -3,6 +3,29 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-21 — Neon review of A18 (PR 50), checked by Claude
+
+- Fixed, each with a test (checked by mutation except the burst one):
+  - **`ErrBothCredentials` was dropped.** A request with a session and a key
+    was judged as the key's while the handler saw the session's user (A13's
+    rule). `Check` refuses it (400) and `Admit` answers false.
+  - **`KeyFrom`'s context value wasn't tied to the guard**, so one keyguard's
+    admitted key answered for another's `Admit`. It carries the guard now.
+  - **The limiter counted keys being looked at as wrong keys**, so a partner
+    with more concurrent valid calls than the limit from one address got
+    429s, and a slow lookup could give back a try of the next window. A
+    wrong key counts when it is found wrong, in the window that took it; keys
+    in flight are bounded at twice the limit (`burst`). The test of 19
+    concurrent valid keys can't prove the bound by itself, since the calls
+    may not overlap.
+- Judged by design, not changed: `Admit` counts no try (documented): it
+  answers whether links show, and the wrong-key limit belongs to `Check`.
+- Follow-ups: the header name of a spec's apiKey scheme isn't compared with
+  the guard's; `genx` gives HTML packages the plain `Guard`; `Prepare`
+  accepts a kind-scoped permission that `can` always refuses; `Admit`
+  doesn't memoize per permission; a public-only document is `sessions`;
+  `Used` is called synchronously; `forget` runs once per quarter window.
+
 ## 2026-12-21 — Neon review of A15 (PR 42), checked by Claude
 
 - Fixed here, each with a test that fails without it (checked): the guard
@@ -20,6 +43,31 @@ taken for you, what's next, and what's waiting on you.
 - Judged not a finding: a default-verified route importing an `unverified`
   permission is admitted at the permission's own level. The Go declaration
   decides the level, as in A17; the route's directive can't say otherwise.
+
+## 2026-12-20 — A18: one guard per kind of caller
+
+- **Decided by epistemer** (2026-12-20, "I agree with option 1"): each kind
+  of caller has its own guard. zp kept its API and its dashboard apart;
+  zaynpay's rebuild plan had put API keys through the dashboard's guard and
+  its staff groups without asking (postmortem in zaynpay's docs/status.md, 2026-12-20).
+- **Landed** (pull request, stacked on v0.9.0's A15): `handlers.SessionGuard`
+  and `handlers.KeyGuard`; `authguard` admits sessions only; the new
+  `keyguard` module admits API keys only, judged by the owner's own record;
+  `keyguardtest` in place of the draft A16 (pull request 49, closed);
+  `handlers openapi` refuses a document that mixes kinds, and the generated
+  `Mount` asks for the matching kind of guard, so the spec's security list
+  is enforced when the app builds (A14's open point, settled).
+- **Decided for you (defaults):** pages keep `handlers.Guard` (a page is
+  only ever a session's); a document of public operations only is
+  `sessions`; `keyguard` refuses `Authorization` and `Cookie` as its header
+  and answers a permission route with no key `ErrNoKey` (401); the
+  `handlerstest` wrappers take any guard.
+- **Release:** with A15 as v0.9.0: root `v0.9.0`, then `authguard/v0.9.0`,
+  `openapi/v0.9.0`, `cmd/v0.9.0` and `keyguard/v0.1.0`.
+- **Review:** waiting for the other model family (zaynpay's review list).
+  The A15 review's two guard fixes (refuse what `Mount` panics on, no `Key`
+  call on a typed nil) are applied to `keyguard` too, with the same tests.
+- **Waiting on epistemer:** nothing.
 
 ## 2026-12-20 — A15 moves to v0.9.0, and retires A17's `from -`
 

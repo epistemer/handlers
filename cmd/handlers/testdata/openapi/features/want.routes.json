@@ -8,6 +8,7 @@
     "path": "example.com/api/out"
   },
   "surface": "json",
+  "callers": "sessions",
   "prefix": "",
   "routes": [
     {

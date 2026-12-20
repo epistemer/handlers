@@ -188,6 +188,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 	seenRouteKey := make(map[string]string)
 
 	var ops []*openAPIOpInfo
+	callers := &docCallers{}
 
 	// x-within belongs on an operation. On the document or a path it would
 	// be ignored, and an ignored freshness requirement is a silent downgrade.
@@ -245,7 +246,8 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 					}
 				}
 
-				auth, pv, hasXPerm := checkOpenAPISecurity(loc, spec, op, addErr)
+				auth, pv, hasXPerm, caller := checkOpenAPISecurity(loc, spec, op, addErr)
+				callers.add(loc, caller, addErr)
 				permKey, permText := pv.Key, pv.Text
 
 				routeKey := ""
@@ -316,6 +318,8 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 			}
 		}
 	}
+
+	docKind := callers.kind()
 
 	// Count permissions and check label/permission variable collisions.
 	pb := newPermBuilder()
@@ -464,12 +468,51 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 		Source:      sourceRel,
 		Package:     packageDoc{Name: pkgName, Dir: outRel},
 		Surface:     "json",
+		Callers:     docKind,
 		Prefix:      prefix,
 		Routes:      routes,
 		Permissions: pb.docs(),
 	}
 
 	return doc, diags
+}
+
+// docCallers decides the one kind of caller a document serves (A18): its
+// operations' schemes must all name sessions (HTTP bearer) or all name API
+// keys, since the routes package's Mount takes a guard that admits one kind.
+type docCallers struct {
+	first    string // the kind of the first operation that isn't public
+	firstLoc string
+}
+
+var callerWords = map[string]string{"sessions": "a session (HTTP bearer)", "keys": "an API key"}
+
+// add records an operation's kind, reporting one that lists both kinds or
+// that differs from the document's first.
+func (c *docCallers) add(loc, caller string, addErr func(loc, msg string)) {
+	switch caller {
+	case "":
+		return
+	case "both":
+		addErr(loc, "security lists an API key and a session (HTTP bearer): a guard admits one kind of caller; give keys and sessions each their own document")
+		return
+	}
+	if c.first == "" {
+		c.first, c.firstLoc = caller, loc
+		return
+	}
+	if caller != c.first {
+		addErr(loc, fmt.Sprintf("security lists %s, but %s lists %s: a document serves one kind of caller; give keys and sessions each their own document", callerWords[caller], c.firstLoc, callerWords[c.first]))
+	}
+}
+
+// kind is the document's callers: "sessions" when no operation names a
+// scheme (a public document needs no key).
+func (c *docCallers) kind() string {
+	if c.first == "" {
+		return "sessions"
+	}
+	return c.first
 }
 
 func parseOpenAPIPrefix(spec *openapi3.T, addErr func(loc, msg string)) string {
@@ -800,9 +843,26 @@ func schemaTypeDesc(s *openapi3.Schema) string {
 	return "schema"
 }
 
-func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, addErr func(loc, msg string)) (auth string, pv directive.PermValue, hasXPerm bool) {
+// checkOpenAPISecurity checks an operation's security and its x-auth and
+// x-permission. caller is the kind of caller the operation's schemes name
+// (A18): "" for a public operation, "sessions" for HTTP bearer, "keys" for
+// an API key, and "both" when it lists one of each; the document's own
+// kind is decided from all of them.
+func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, addErr func(loc, msg string)) (auth string, pv directive.PermValue, hasXPerm bool, caller string) {
 	isPublic := op.Security != nil && len(*op.Security) == 0
-	usesKey := false
+	usesKey, usesBearer := false, false
+	defer func() {
+		switch {
+		case isPublic:
+			caller = ""
+		case usesKey && usesBearer:
+			caller = "both"
+		case usesKey:
+			caller = "keys"
+		case usesBearer:
+			caller = "sessions"
+		}
+	}()
 	if !isPublic {
 		var reqs openapi3.SecurityRequirements
 		if op.Security != nil {
@@ -842,6 +902,7 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 					// WithAPIKeys reads; a bearer token is a session's.
 					switch {
 					case ss.Value.Type == "http" && strings.EqualFold(ss.Value.Scheme, "bearer"):
+						usesBearer = true
 					case ss.Value.Type == "apiKey" && ss.Value.In == "header":
 						usesKey = true
 						name := ss.Value.Name
@@ -875,7 +936,7 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 		if hasXAuth {
 			addErr(loc, "x-auth on a public operation")
 		}
-		return "public", directive.PermValue{}, false
+		return "public", directive.PermValue{}, false, ""
 	}
 
 	if hasXAuth {
@@ -893,7 +954,7 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 		if hasXPermExt {
 			checkXPermValue(loc, rawPerm, addErr)
 		}
-		return "session", directive.PermValue{}, false
+		return "session", directive.PermValue{}, false, caller
 	}
 
 	if hasXPermExt {
@@ -904,12 +965,12 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 		}
 		pv, valid := checkXPermValue(loc, rawPerm, addErr)
 		if valid {
-			return "permission", pv, true
+			return "permission", pv, true, caller
 		}
-		return "permission", directive.PermValue{}, true
+		return "permission", directive.PermValue{}, true, caller
 	}
 
-	return "permission", directive.PermValue{}, false
+	return "permission", directive.PermValue{}, false, caller
 }
 
 func checkXPermValue(loc string, raw any, addErr func(loc, msg string)) (directive.PermValue, bool) {

@@ -148,6 +148,8 @@ func TestOpenAPI72Rows(t *testing.T) {
 		{"api_key_authorization_header.yaml", `GET /orders: scheme "apiKeyAuth": an API key can't use the authorization header, which a session uses`},
 		{"api_key_two_headers.yaml", `GET /orders: scheme "keyB": API keys in two headers (X-API-Key and X-Other-Key); a guard reads one`},
 		{"x_within_api_key.yaml", `GET /orders: x-within with an API key: a key can't prove a person was present; drop the key scheme from this operation`},
+		{"callers_one_operation_both.yaml", `GET /orders: security lists an API key and a session (HTTP bearer): a guard admits one kind of caller; give keys and sessions each their own document`},
+		{"callers_mixed.yaml", `GET /stock: security lists an API key, but GET /orders lists a session (HTTP bearer): a document serves one kind of caller; give keys and sessions each their own document`},
 		{"session_api_key.yaml", `GET /me: x-auth: session takes no API key: a key reaches only a permission route`},
 		{"public_x_permission.yaml", `GET /orders: x-permission on a public operation`},
 		{"public_x_auth.yaml", `GET /orders: x-auth on a public operation`},
@@ -230,7 +232,8 @@ func TestOpenAPI72Rows(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{`"auth": "permission"`, `"permission": "me.read"`} {
+		// A18: a document whose operations list a key is the keys' document.
+		for _, want := range []string{`"auth": "permission"`, `"permission": "me.read"`, `"callers": "keys"`} {
 			if !strings.Contains(string(routes), want) {
 				t.Errorf("the generated routes lack %s:\n%s", want, routes)
 			}

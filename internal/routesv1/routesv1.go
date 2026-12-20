@@ -118,6 +118,23 @@ func Check(v any) error {
 		surface = s
 	}
 
+	// callers: required when surface is json, "sessions" or "keys"; absent
+	// when html (A18).
+	callers := ""
+	if raw, ok := obj["callers"]; ok {
+		if surface == "html" {
+			add("callers", "must be absent when surface is html")
+		} else if s, ok := raw.(string); !ok {
+			add("callers", "must be a string")
+		} else if s != "sessions" && s != "keys" {
+			add("callers", fmt.Sprintf("unknown callers %q", s))
+		} else {
+			callers = s
+		}
+	} else if surface == "json" {
+		add("callers", "required")
+	}
+
 	// prefix: required, "" or starts with "/" and doesn't end with "/", no "//", no "{"
 	if raw, ok := obj["prefix"]; !ok {
 		add("prefix", "required")
@@ -147,6 +164,9 @@ func Check(v any) error {
 				continue
 			}
 			checkRoute(i, loc, r, surface, allRouteKeys, allPermKeys, seenRouteKey, seenMethodPattern, seenRouteName, seenVar, add)
+			if callers == "keys" {
+				checkKeyRoute(loc, r, add)
+			}
 		}
 		checkSources(items, add)
 	}
@@ -1015,5 +1035,17 @@ func checkSources(routes []any, add func(loc, msg string)) {
 				add(loc, fmt.Sprintf("%q has params", k))
 			}
 		}
+	}
+}
+
+// checkKeyRoute holds a route of a document whose callers are keys (A18) to
+// what a key can reach: a public route or a permission route with no
+// fresh-proof window.
+func checkKeyRoute(loc string, r map[string]any, add func(loc, msg string)) {
+	if a, _ := r["auth"].(string); a == "session" {
+		add(loc+".auth", "a session route in a document whose callers are keys")
+	}
+	if _, ok := r["withinSeconds"]; ok {
+		add(loc+".withinSeconds", "a fresh-proof window in a document whose callers are keys")
 	}
 }

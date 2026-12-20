@@ -29,8 +29,6 @@ github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkp
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
 github.com/epistemer/auth v0.5.0 h1:5hBwsKgbbmh03A8BsVh3oIGcPyW3CdxpqXzwO5espas=
 github.com/epistemer/auth v0.5.0/go.mod h1:W9dV5keiJFLMuXps/1ulsZuiC1A1hVpbjoCfuManCvY=
-github.com/epistemer/auth/apikey v0.2.0 h1:7veuBNM/gfwfvu94C1S2AKGCbVOCVUSRZrZSiFGohw4=
-github.com/epistemer/auth/apikey v0.2.0/go.mod h1:MmZaU7x17ZEimzRCFWe8ha7uTgSSH82RswlESokjyYY=
 github.com/epistemer/auth/authschema v0.3.0 h1:aXN6MvWM9pwUbZ+rtbLZJ/bEwu7YX8c8CxPdRdvGumw=
 github.com/epistemer/auth/authschema v0.3.0/go.mod h1:KrE1rtG4xLRsr8ZCMJcnD5Zg9X/8Ij0p4XPJMIivlSg=
 github.com/epistemer/cfgx v0.2.0 h1:bDgYbom3jI0mRAUYWisp4wtuHId72tLKDABeEZjIYDI=

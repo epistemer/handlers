@@ -154,6 +154,10 @@ generators:
           package: $doc.package,
           prefix: $doc.prefix,
           is_json: ($doc.surface == "json"),
+          guard_type: (if $doc.surface != "json" then "Guard"
+                       elif $doc.callers == "keys" then "KeyGuard"
+                       elif $doc.callers == "sessions" then "SessionGuard"
+                       else error("routes: unknown callers \($doc.callers)") end),
           surface_const: ($doc.surface | surface_const),
           has_time: ([ $doc.routes[] | select((.withinSeconds // 0) > 0) ] | length) > 0,
           has_strconv: ([ $doc.routes[].params[] | select(.parse == "bool" or (.parse | startswith("int")) or (.parse | startswith("uint"))) ] | length) > 0,
