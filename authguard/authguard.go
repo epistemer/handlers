@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"sync"
 	"time"
 
@@ -41,6 +42,14 @@ type Permissions interface {
 
 var _ Permissions = (*access.Access)(nil)
 
+func isNilKind(k reflect.Kind) bool {
+	switch k {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan, reflect.Interface:
+		return true
+	}
+	return false
+}
+
 // New returns a Guard over auth: session routes need a verified session
 // (a.Check), permission routes a.Check with ac.Can of the declared
 // permission. A route with a Within window (A11) also needs a proof made no
@@ -53,7 +62,9 @@ func New(a *auth.Auth, ac Permissions, opts ...Option) handlers.Guard {
 	if ac == nil {
 		panic("authguard: nil access")
 	}
-	if p, ok := ac.(*access.Access); ok && p == nil {
+	// A typed nil (*access.Access, accesspg's *Pooled, a map) is a non-nil
+	// interface that panics on the first request.
+	if rv := reflect.ValueOf(ac); isNilKind(rv.Kind()) && rv.IsNil() {
 		panic("authguard: nil access")
 	}
 	g := &guard{a: a, ac: ac}

@@ -3,6 +3,32 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-20 — A14 review fixes
+
+- **Review (Gemini 4 Neon (High), 44,736 tokens, on zaynpay's list):** no
+  finding admitted a request the old guard refused. Where the spec could say
+  more than the guard enforces, the generator now refuses:
+  a security requirement naming two schemes (AND in OpenAPI, "either" in
+  authguard); a key header named `Authorization` or `Cookie`, empty, or two
+  different names in one operation; an API key on an `x-within` operation
+  (authguard always answers a key there with `ErrNeedsPerson`).
+  `authguard.New` panics on a typed nil of any store (a `*Pooled`, a map),
+  not only `*access.Access`. `api_key_header` now compares the generated
+  route, and every new refusal has a fixture; with each check removed its
+  fixture fails (checked for the two-scheme rule and the typed nil).
+- **Postmortem:** A14 widened what the generator accepts (bearer, then bearer
+  or key) one scheme at a time, and each check looked at a scheme alone, so
+  nothing asked what a spec made of several; the typed-nil guard was written
+  for the one store that existed and not for the interface that replaced it.
+  The test for the key header read the exit code and the absence of one
+  message, so it passed for any output.
+- **Not changed (API design, yours):** a permission route admits a key or a
+  session whatever schemes its spec lists, so the spec's list documents and
+  does not restrict; and `Permissions` has both `Can` (sessions) and `Check`
+  (keys), which an implementer can let disagree. Both are for you before
+  v1.0.0.
+- **Waiting on you:** the two points above.
+
 ## 2026-12-19 — A14: authguard over any permission store
 
 - **Asked for by:** zaynpay, whose groups live in PostgreSQL through

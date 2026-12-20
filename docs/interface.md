@@ -342,6 +342,9 @@ Messages are `<spec>: <location>: <message>`, the location as
 | An unknown scheme | `<M> <p>: security names undeclared scheme "<s>"` |
 | A scheme other than HTTP bearer or an API key in a header (A14) | `<M> <p>: scheme "<s>" is neither http bearer nor an API key in a header` · `<M> <p>: scheme "<s>": an API key goes in a header` |
 | An API key on a session operation (A14) | `<M> <p>: x-auth: session takes no API key: a key reaches only a permission route` |
+| A security requirement that names two schemes (A14) | `<M> <p>: a security requirement names more than one scheme (both would be needed); list each scheme as its own requirement` |
+| An API key header named `Authorization` or `Cookie`, with no name, or two names in one operation (A14) | `<M> <p>: scheme "<s>": an API key can't use the <name> header, which a session uses` · `an API key header needs a name` · `API keys in two headers (<a> and <b>); a guard reads one` |
+| An API key on an operation with `x-within` (A14) | `<M> <p>: x-within with an API key: a key can't prove a person was present; drop the key scheme from this operation` |
 | `x-permission` or `x-auth` on a public operation | `<M> <p>: x-permission on a public operation` · `<M> <p>: x-auth on a public operation` |
 | `x-auth` with `x-permission` | `<M> <p>: x-auth: session takes no x-permission` |
 | `x-auth` other than `session` | `<M> <p>: x-auth must be session` |

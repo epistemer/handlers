@@ -109,8 +109,15 @@ func TestAnotherPermissionStore(t *testing.T) {
 	}
 }
 
+// ptrStore is a permission store a pointer stands for, as accesspg's is.
+type ptrStore struct{ held }
+
 func TestNewPanicsOnATypedNilAccess(t *testing.T) {
 	env := newTestEnv(t)
 	var ac *access.Access
 	assertPanics(t, "typed nil access", func() { authguard.New(env.kit.Auth, ac) })
+	var ps *ptrStore
+	assertPanics(t, "typed nil of another store", func() { authguard.New(env.kit.Auth, ps) })
+	var m held
+	assertPanics(t, "nil map store", func() { authguard.New(env.kit.Auth, m) })
 }

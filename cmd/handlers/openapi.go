@@ -797,7 +797,13 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 			if hasEmpty {
 				addErr(loc, "optional security isn't supported")
 			}
+			keyHeader := ""
 			for _, req := range reqs {
+				// A requirement that names two schemes means both in OpenAPI;
+				// authguard admits one credential, so it would become "either".
+				if len(req) > 1 {
+					addErr(loc, "a security requirement names more than one scheme (both would be needed); list each scheme as its own requirement")
+				}
 				for _, schemeName := range slices.Sorted(maps.Keys(req)) {
 					var ss *openapi3.SecuritySchemeRef
 					if spec.Components != nil && spec.Components.SecuritySchemes != nil {
@@ -813,6 +819,17 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 					case ss.Value.Type == "http" && strings.EqualFold(ss.Value.Scheme, "bearer"):
 					case ss.Value.Type == "apiKey" && ss.Value.In == "header":
 						usesKey = true
+						name := ss.Value.Name
+						switch {
+						case strings.TrimSpace(name) == "":
+							addErr(loc, fmt.Sprintf("scheme %q: an API key header needs a name", schemeName))
+						case strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Cookie"):
+							addErr(loc, fmt.Sprintf("scheme %q: an API key can't use the %s header, which a session uses", schemeName, name))
+						case keyHeader != "" && !strings.EqualFold(keyHeader, name):
+							addErr(loc, fmt.Sprintf("scheme %q: API keys in two headers (%s and %s); a guard reads one", schemeName, keyHeader, name))
+						default:
+							keyHeader = name
+						}
 					case ss.Value.Type == "apiKey":
 						addErr(loc, fmt.Sprintf("scheme %q: an API key goes in a header", schemeName))
 					default:
@@ -840,10 +857,13 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 		xAuth, ok := rawAuth.(string)
 		if !ok || xAuth != "session" {
 			addErr(loc, "x-auth must be session")
-		} else if hasXPermExt {
-			addErr(loc, "x-auth: session takes no x-permission")
-		} else if usesKey {
-			addErr(loc, "x-auth: session takes no API key: a key reaches only a permission route")
+		} else {
+			if hasXPermExt {
+				addErr(loc, "x-auth: session takes no x-permission")
+			}
+			if usesKey {
+				addErr(loc, "x-auth: session takes no API key: a key reaches only a permission route")
+			}
 		}
 		if hasXPermExt {
 			checkXPermValue(loc, rawPerm, pkgName, addErr)
@@ -852,6 +872,11 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 	}
 
 	if hasXPermExt {
+		// A key can't prove it was used a moment ago: authguard answers a key
+		// on a route with a window that it needs a person.
+		if _, within := op.Extensions["x-within"]; within && usesKey {
+			addErr(loc, "x-within with an API key: a key can't prove a person was present; drop the key scheme from this operation")
+		}
 		pv, valid := checkXPermValue(loc, rawPerm, pkgName, addErr)
 		if valid {
 			return "permission", pv.Key, pv.Text, pv.From, true

@@ -143,6 +143,10 @@ func TestOpenAPI72Rows(t *testing.T) {
 		{"unknown_scheme.yaml", `GET /orders: security names undeclared scheme "missingAuth"`},
 		{"not_http_bearer.yaml", `GET /orders: scheme "basicAuth" is neither http bearer nor an API key in a header`},
 		{"api_key_not_header.yaml", `GET /orders: scheme "apiKeyAuth": an API key goes in a header`},
+		{"security_both_schemes.yaml", `GET /orders: a security requirement names more than one scheme (both would be needed); list each scheme as its own requirement`},
+		{"api_key_authorization_header.yaml", `GET /orders: scheme "apiKeyAuth": an API key can't use the authorization header, which a session uses`},
+		{"api_key_two_headers.yaml", `GET /orders: scheme "keyB": API keys in two headers (X-API-Key and X-Other-Key); a guard reads one`},
+		{"x_within_api_key.yaml", `GET /orders: x-within with an API key: a key can't prove a person was present; drop the key scheme from this operation`},
 		{"session_api_key.yaml", `GET /me: x-auth: session takes no API key: a key reaches only a permission route`},
 		{"public_x_permission.yaml", `GET /orders: x-permission on a public operation`},
 		{"public_x_auth.yaml", `GET /orders: x-auth on a public operation`},
@@ -219,6 +223,16 @@ func TestOpenAPI72Rows(t *testing.T) {
 		code, stdout, stderr := runBin(t, bin, tmpMod, "", "openapi", "-out", "out", "spec.yaml")
 		if code != 0 || strings.Contains(stdout, "scheme") {
 			t.Fatalf("an API key header on a permission route = (%d, %q, %q)", code, stdout, stderr)
+		}
+		// The route is the permission route the spec declared, not public.
+		routes, err := os.ReadFile(filepath.Join(tmpMod, "out", "zz_out.routes.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{`"auth": "permission"`, `"permission": "me.read"`} {
+			if !strings.Contains(string(routes), want) {
+				t.Errorf("the generated routes lack %s:\n%s", want, routes)
+			}
 		}
 	})
 
