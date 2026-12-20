@@ -8,7 +8,7 @@ taken for you, what's next, and what's waiting on you.
 - **Decided by epistemer** (2026-12-20, "I agree with option 1"): each kind
   of caller has its own guard. zp kept its API and its dashboard apart;
   zaynpay's rebuild plan had put API keys through the dashboard's guard and
-  its staff groups without asking (postmortem in zaynpay's R0 postmortem).
+  its staff groups without asking (postmortem in zaynpay's docs/status.md, 2026-12-20).
 - **Landed** (pull request, stacked on v0.8.0's A15): `handlers.SessionGuard`
   and `handlers.KeyGuard`; `authguard` admits sessions only; the new
   `keyguard` module admits API keys only, judged by the owner's own record;
