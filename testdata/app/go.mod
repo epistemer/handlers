@@ -32,7 +32,7 @@ require (
 require (
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
 	github.com/dprotaso/go-yit v0.0.0-20220510233725-9ba8df137936 // indirect
-	github.com/epistemer/auth/apikey v0.1.0 // indirect
+	github.com/epistemer/auth/apikey v0.2.0 // indirect
 	github.com/epistemer/cfgx v0.2.0 // indirect
 	github.com/epistemer/errors v0.1.0 // indirect
 	github.com/epistemer/handlers/cmd v0.0.0 // indirect

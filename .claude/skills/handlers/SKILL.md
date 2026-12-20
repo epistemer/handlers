@@ -400,6 +400,16 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
 - `authguard.New(a, ac, opts...)` panics if `a` or `ac` is nil. `Prepare`
   fails if any `Permission` route's key is not declared in
   `access.Permissions()`.
+- **`ac` is any `authguard.Permissions`** (`Can`, `Check`; A14, on main
+  for `authguard/v0.7.0`, not yet tagged): `auth/access`'s `*Access`, or,
+  when the groups live in PostgreSQL, `auth/accesspg`'s `ac.Pooled()`
+  (accesspg v0.2.0). API keys are judged through the same store: the key's
+  scopes grant the permission and its owner holds it there.
+- **An API's keys in the spec** (A14, on main for `cmd/v0.7.0`, not yet
+  tagged): declare `apiKey: {type: apiKey, in: header, name: X-API-Key}`
+  under `securitySchemes` and name it in `security`, on permission
+  operations only. `handlers openapi` refuses an API key in a query or
+  cookie, and one on an `x-auth: session` operation.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, adds `auth.Within(rt.Within)` when the route has a window,
   and refuses `Public`. Refusals (`ErrNoSession` 401,
