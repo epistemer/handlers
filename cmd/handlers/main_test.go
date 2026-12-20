@@ -194,11 +194,10 @@ func setupTempMod(t *testing.T, srcDir string) string {
 	return dir
 }
 
-// vet reads the routes package's name from the committed routes file, so a
-// route taking a permission from its own package gets the same message as
-// from gen, and a permission another package takes isn't "used by this
-// route only".
-func TestVetKnowsTheRoutesPackage(t *testing.T) {
+// vet counts the routes of other packages that import one of this package's
+// permissions, from their committed routes files, so a permission another
+// package imports isn't "used by this route only".
+func TestVetCountsRoutesThatImport(t *testing.T) {
 	bin := buildHandlers(t)
 	mod := t.TempDir()
 	write := func(rel, body string) {
@@ -228,61 +227,41 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 	if code, out, errOut := runBin(t, bin, mod, "", "gen", "-out", "adminroutes", "./admin"); code != 0 {
 		t.Fatalf("gen = %d\n%s%s", code, out, errOut)
 	}
-	// A second package takes orders.read; its committed file says so.
-	write("api/zz_apiroutes.routes.json", `{"domain":"routes/v1","producer":"handlers","source":"api.yaml","package":{"name":"apiroutes","dir":"api"},"surface":"json","prefix":"/api","routes":[{"key":"api.orders","method":"GET","pattern":"/orders","name":"Orders","var":"L10nOrders","text":"Orders","auth":"permission","permission":"orders.read","view":false,"search":false,"params":[],"operation":"orders"}],"permissions":[{"key":"orders.read","from":"adminroutes","level":"verified"}]}`)
+	apiDoc := func(importPath string) string {
+		return `{"domain":"routes/v1","producer":"handlers","source":"api.yaml","package":{"name":"apiroutes","dir":"api","path":"example.com/v/api"},"surface":"json","prefix":"/api","routes":[{"key":"api.orders","method":"GET","pattern":"/orders","name":"Orders","var":"L10nOrders","text":"Orders","auth":"permission","permissionGo":{"import":"` + importPath + `","alias":"adminroutes","name":"PermOrdersRead"},"view":false,"search":false,"params":[],"operation":"orders"}],"permissions":[]}`
+	}
 
+	// A second package imports PermOrdersRead; its committed file says so.
+	write("api/zz_apiroutes.routes.json", apiDoc("example.com/v/adminroutes"))
 	code, out, _ := runBin(t, bin, mod, "", "vet", "-strict", "./admin")
 	if code != 0 || out != "" {
-		t.Errorf("vet -strict with a taking package = (%d, %q), want (0, \"\")", code, out)
+		t.Errorf("vet -strict with an importing package = (%d, %q), want (0, \"\")", code, out)
 	}
 
-	// A route that takes orders.read from another package doesn't count for
-	// adminroutes' declaration.
-	write("api/zz_apiroutes.routes.json", `{"domain":"routes/v1","producer":"handlers","source":"api.yaml","package":{"name":"apiroutes","dir":"api"},"surface":"json","prefix":"/api","routes":[{"key":"api.orders","method":"GET","pattern":"/orders","name":"Orders","var":"L10nOrders","text":"Orders","auth":"permission","permission":"orders.read","view":false,"search":false,"params":[],"operation":"orders"}],"permissions":[{"key":"orders.read","from":"otherroutes","level":"verified"}]}`)
+	// A route that imports PermOrdersRead from another package doesn't count
+	// for adminroutes' declaration.
+	write("api/zz_apiroutes.routes.json", apiDoc("example.com/v/otherroutes"))
 	_, out, _ = runBin(t, bin, mod, "", "vet", "./admin")
 	if want := `h:perm "orders.read" is used by this route only`; !strings.Contains(out, want) {
-		t.Errorf("vet with a route taking it from otherroutes = %q, want %q", out, want)
-	}
-
-	write("admin/h.go", `package admin
-
-import "net/http"
-
-type H struct{}
-
-//h:key orders.list
-//h:method GET
-//h:path /orders
-//h:desc Orders
-//h:perm orders.read from adminroutes
-func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
-`)
-	code, out, _ = runBin(t, bin, mod, "", "vet", "./admin")
-	want := "h:perm: adminroutes is this routes package; declare the permission here"
-	if code != 1 || !strings.Contains(out, want) {
-		t.Errorf("vet = (%d, %q), want exit 1 and %q", code, out, want)
+		t.Errorf("vet with a route importing it from otherroutes = %q, want %q", out, want)
 	}
 }
 
-// Before a package's first gen, vet takes its routes package to be
-// <package>routes (A8) for the own-package check. The single-use count can't
-// know the name gen's -out will give, so it counts routes that take the key
-// from any package rather than warn where gen wouldn't.
-func TestVetGuessesTheRoutesPackage(t *testing.T) {
+// The forms v0.9.0 retired fail vet with the form to write instead.
+func TestVetRetiredPermForms(t *testing.T) {
 	bin := buildHandlers(t)
-	mod := t.TempDir()
-	write := func(rel, body string) {
-		t.Helper()
-		p := filepath.Join(mod, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	for _, tc := range []struct{ perm, want string }{
+		{"orders.read from apiroutes", `h:perm orders.read from apiroutes: import the permission by its Go variable: write "h:perm PermOrdersRead from apiroutes"`},
+		{"shop.CancelOrders", `h:perm shop.CancelOrders: write "h:perm CancelOrders from shop"`},
+	} {
+		mod := t.TempDir()
+		if err := os.WriteFile(filepath.Join(mod, "go.mod"), []byte("module example.com/v\n\ngo 1.26\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		if err := os.MkdirAll(filepath.Join(mod, "admin"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	}
-	handler := func(perm string) string {
-		return `package admin
+		if err := os.WriteFile(filepath.Join(mod, "admin", "h.go"), []byte(`package admin
 
 import "net/http"
 
@@ -292,23 +271,14 @@ type H struct{}
 //h:method GET
 //h:path /orders
 //h:desc Orders
-//h:perm ` + perm + `
+//h:perm `+tc.perm+`
 func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
-`
-	}
-	write("go.mod", "module example.com/v\n\ngo 1.26\n")
-	write("admin/h.go", handler("orders.read from adminroutes"))
-	code, out, _ := runBin(t, bin, mod, "", "vet", "./admin")
-	want := "h:perm: adminroutes is this routes package; declare the permission here"
-	if code != 1 || !strings.Contains(out, want) {
-		t.Errorf("vet before gen = (%d, %q), want exit 1 and %q", code, out, want)
-	}
-
-	// A committed route takes orders.read: it counts, so the declaration
-	// isn't used by one route only.
-	write("admin/h.go", handler("orders.read"))
-	write("api/zz_apiroutes.routes.json", `{"domain":"routes/v1","producer":"handlers","source":"api.yaml","package":{"name":"apiroutes","dir":"api"},"surface":"json","prefix":"/api","routes":[{"key":"api.orders","method":"GET","pattern":"/orders","name":"Orders","var":"L10nOrders","text":"Orders","auth":"permission","permission":"orders.read","view":false,"search":false,"params":[],"operation":"orders"}],"permissions":[{"key":"orders.read","from":"adminroutes","level":"verified"}]}`)
-	if code, out, _ := runBin(t, bin, mod, "", "vet", "-strict", "./admin"); code != 0 || out != "" {
-		t.Errorf("vet -strict before gen, taken from adminroutes = (%d, %q), want (0, \"\")", code, out)
+`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, out, _ := runBin(t, bin, mod, "", "vet", "./admin")
+		if code != 1 || !strings.Contains(out, tc.want) {
+			t.Errorf("vet %q = (%d, %q), want exit 1 and %q", tc.perm, code, out, tc.want)
+		}
 	}
 }

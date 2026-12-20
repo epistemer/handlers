@@ -5,11 +5,13 @@ description: How to use handlers (github.com/epistemer/handlers), neozp's route 
 
 # Using handlers
 
-Written for **handlers v0.7.0** (2026-12-20; the root module unchanged
-since v0.6.0), with `cmd/v0.7.0`, `authguard/v0.7.0` and `openapi/v0.7.0`,
-on `genx v0.2.0`, `i18n v0.3.1`, `errors v0.1.0`, and (for `authguard`)
-`auth v0.5.0` and `auth/apikey v0.2.0`.
-Look at `go.mod`; if newer, read `CHANGELOG.md` in
+Written for **handlers v0.8.0** (2026-12-20), with `cmd/v0.8.0`,
+`authguard/v0.8.0` and `openapi/v0.8.0`, on `genx v0.2.0`, `i18n v0.3.1`,
+`errors v0.1.0`, and (for `authguard`) `auth v0.5.0` and `auth/apikey v0.2.0`.
+main also holds v0.9.0 (A15, unreleased and breaking: the route table carries
+the permission itself, one import form `//h:perm <Name> from <package>`);
+lines marked v0.9.0 describe it, and v0.8.0's `//h:perm <key> from -` (A17)
+is retired there. Look at `go.mod`; if newer, read `CHANGELOG.md` in
 https://github.com/epistemer/handlers. `docs/interface.md` is the locked
 contract and `examples/shop` is a complete app with end-to-end tests; **the
 contract is `docs/interface.md`; when this skill and that file disagree, the
@@ -73,7 +75,7 @@ func (h *H) Refund(w http.ResponseWriter, r *http.Request, id ids.OrderID) error
 | `path` | starts `/`, no trailing `/` (unless `/`), `{name}` and trailing `{name...}`, no `{$}` | required |
 | `desc` | non-empty text | readable `key`, with warning |
 | `auth` | `public`, `session`, `unverified` | route's permission at `Verified` |
-| `perm` | `<key>`, `<key> <text>` (the permission's text), or `<key> from <package>` (a permission another routes package declares); only when `auth` is default or `unverified` | route's `key` |
+| `perm` | `<key>`, `<key> <text>` (the permission's text), or `<Name> from <package>` (v0.9.0: imports an exported `*access.Perm` declared elsewhere); only when `auth` is default or `unverified` | route's `key` |
 | `view` | none, or `true`; GET only | off (`false`) |
 | `search` | none, or `true`; GET only | off (`false`) |
 | `body` | `^[1-9][0-9]*(B\|KiB\|MiB\|GiB)$` (`512KiB`, `20MiB`, fits in `int64`, not on `GET`) | registration's `WithMaxBody` |
@@ -382,33 +384,46 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   the same. Without it: the route's text when one route of the declaring
   package uses it, else the readable key. Give shared permissions a text:
   it's what an admin sees when granting.
-- **Taking a permission from another routes package**:
-  `//h:perm api.talks.review from apiroutes`, `x-permission: talks.review
-  from adminroutes`. `<package>` is the routes package's name (`-package`).
-  The word `from` after the key always makes a reference; nothing may follow
-  the package, and a text can't begin with "from". The taking routes agree
-  with the declaration on `unverified`; one grant then opens both surfaces.
-  Declaring a key in two packages is an error. The `permissions` generator
-  (inside `go tool genx`) and `vet` check that the package exists and
-  declares the key; `gen` checks only its own file, so both can change in
-  one edit. `vet` takes a package's routes package name from its committed
-  routes file, or `<package>routes` before its first `gen`. Nothing is
-  generated for a reference, and a binary that mounts the taking package
-  must link the declaring one, or `Register` panics with authguard's
-  `authguard: route "<key>": permission "<p>" isn't declared`.
-- `authguard.New(a, ac, opts...)` panics if `a` or `ac` is nil, a typed nil included. `Prepare`
-  fails if any `Permission` route's key is not declared in
-  `access.Permissions()`.
-- **`ac` is any `authguard.Permissions`** (`Can`, `Check`; authguard v0.7.0, A14): `auth/access`'s `*Access`, or,
-  when the groups live in PostgreSQL, `auth/accesspg`'s `ac.Pooled()`
-  (accesspg v0.2.0). API keys are judged through the same store: the key's
-  scopes grant the permission and its owner holds it there.
-- **An API's keys in the spec** (cmd v0.7.0, A14): declare `apiKey: {type: apiKey, in: header, name: X-API-Key}`
-  under `securitySchemes` and name it in `security`, on permission
-  operations only. `handlers openapi` refuses an API key in a query or
-  cookie, one on an `x-auth: session` operation or with `x-within`, a
-  requirement naming two schemes together, a header named `Authorization`,
-  `Cookie` or empty, and two key header names.
+- **Importing a permission declared elsewhere** (v0.9.0, A15): one form,
+  `//h:perm <Name> from <package>`. `<Name>` is an exported `*access.Perm`
+  variable and `<package>` the name the handler's file imports its package
+  by: another routes package (`//h:perm PermOrdersRead from apiroutes`) or
+  business code (`//h:perm CancelOrders from shop`, where the shop declares
+  `var CancelOrders = access.Permission("orders.cancel", "Cancel orders")`).
+  A file whose only use of the package is the permission imports it blank
+  (`_ "example.com/shop/apiroutes"`). In OpenAPI there are no imports, so
+  `x-permission: PermOrdersRead from example.com/shop/apiroutes`. `gen`,
+  `vet` and the language server check that the variable exists (from the
+  package's types, or a routes package's committed routes file before its
+  Go is generated), so a missing or renamed one fails the build of the
+  routes, and `vet` on the declaring package fails when it drops one that
+  committed routes elsewhere import. Its key, text and level are the
+  declaration's: nothing may follow it, and no `//h:auth unverified`.
+  Nothing is generated for it; the route table carries that variable. The
+  v0.4.0 `<key> from <package>` and the `<package>.<Name>` forms are
+  retired, and their errors give the line to write
+  (`write "h:perm PermOrdersRead from apiroutes"`).
+- **The route table carries the permission itself** (v0.9.0, A15):
+  `Route.Permission` is a `handlers.Perm` (`Key() string`), the generated
+  `Perm<Key>` variable or the imported one (`apiroutes.PermOrdersRead`,
+  `shop.CancelOrders`), so grants, checks and routes meet at one Go value.
+  Compare it with `==`, never by key. Routes packages that import
+  permissions from each other in a circle are an error.
+- `authguard.New(a, ac, opts...)` panics if `a` or `ac` is nil, a typed nil included. `Prepare` fails if
+  any `Permission` route's permission isn't an `*access.Perm` that
+  `access.Permissions()` holds.
+- **`ac` is any `authguard.Permissions`** (`Can`, `Check`; authguard v0.7.0,
+  A14): `auth/access`'s `*Access`, or, when the groups live in PostgreSQL,
+  `auth/accesspg`'s `ac.Pooled()` (accesspg v0.2.0). API keys are judged
+  through the same store: the key's scopes grant the permission and its
+  owner holds it there.
+- **An API's keys in the spec** (cmd v0.7.0, A14): declare
+  `apiKey: {type: apiKey, in: header, name: X-API-Key}` under
+  `securitySchemes` and name it in `security`, on permission operations only.
+  `handlers openapi` refuses an API key in a query or cookie, one on an
+  `x-auth: session` operation or with `x-within`, a requirement naming two
+  schemes together, a header named `Authorization`, `Cookie` or empty, and
+  two key header names.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, adds `auth.Within(rt.Within)` when the route has a window,
   and refuses `Public`. Refusals (`ErrNoSession` 401,
@@ -521,7 +536,9 @@ link. ui's `ui/palette` does all of this for a command palette.
 
 ## Testing
 
-- `handlerstest.Guard{Session: true, Granted: map[string]bool{adminroutes.PermOrdersManage.Key(): true}}`
+- `handlerstest.Guard{Session: true, Granted: map[handlers.Perm]bool{adminroutes.PermOrdersManage: true}}`
+  (v0.9.0: keyed by the permission value; `handlerstest.Perm("k")` makes one
+  for a table without auth)
   is a fake `handlers.Guard` returning `handlerstest.ErrNoSession` (401) or
   `handlerstest.ErrForbidden` (403). Set `ProofAge: 10 * time.Minute` to
   test a window: a route whose `Within` is shorter is refused with
@@ -562,8 +579,8 @@ link. ui's `ui/palette` does all of this for a command palette.
   be on the same receiver type.
 - **Declare a permission in one routes package:** declaring the same key in
   two `routes/v1` files fails `permissions` generation and `handlers vet`
-  (`...; declare it in one and take it from there with "from <package>"`).
-  Take it elsewhere with `from`.
+  (`...; declare it in one and import it from there with "h:perm Perm<Key> from <package>"`).
+  Import it elsewhere by its variable.
 - **Generated code is a separate package:** never pass `-out` to the handler
   package itself, and put custom path-parameter types in a separate package
   (e.g. `internal/ids`) so both packages can import them without a cycle.

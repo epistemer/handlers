@@ -32,6 +32,9 @@ type routesDoc struct {
 type packageDoc struct {
 	Name string `json:"name"`
 	Dir  string `json:"dir"`
+	// Path is the routes package's import path (A15), so the generator can
+	// tell a route that imports one of its permissions; "" outside a module.
+	Path string `json:"path,omitempty"`
 }
 
 type routeDoc struct {
@@ -46,9 +49,12 @@ type routeDoc struct {
 	Search     bool       `json:"search"`
 	Params     []paramDoc `json:"params"`
 	Permission string     `json:"permission,omitempty"`
-	MaxBody    int64      `json:"maxBody,omitempty"`
-	Within     int64      `json:"withinSeconds,omitempty"`
-	Operation  string     `json:"operation,omitempty"`
+	// PermissionGo is h:perm's Go form (A15): the permission a Go package
+	// declares, in place of Permission.
+	PermissionGo *permGoDoc `json:"permissionGo,omitempty"`
+	MaxBody      int64      `json:"maxBody,omitempty"`
+	Within       int64      `json:"withinSeconds,omitempty"`
+	Operation    string     `json:"operation,omitempty"`
 }
 
 type paramDoc struct {
@@ -66,10 +72,17 @@ type paramDoc struct {
 
 type permDoc struct {
 	Key   string `json:"key"`
-	From  string `json:"from,omitempty"`
 	Var   string `json:"var,omitempty"`
 	Text  string `json:"text,omitempty"`
 	Level string `json:"level"`
+}
+
+// permGoDoc is a permission the route imports by its Go variable (A15):
+// one a business package declares, or another routes package's.
+type permGoDoc struct {
+	Import string `json:"import"`
+	Alias  string `json:"alias"`
+	Name   string `json:"name"`
 }
 
 var reservedAliases = map[string]bool{
@@ -264,8 +277,8 @@ func runGen(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel, cfg.pkgName)
-	pkg, diags, err := analyzePackageDir(pkgDir, cfg.absOutDir, cfg.pkgName, extCounts, directive.NotYet())
+	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel, directive.ImportPath(cfg.absOutDir))
+	pkg, diags, err := analyzePackageDir(pkgDir, cfg.absOutDir, extCounts, directive.NotYet())
 	if err != nil {
 		fmt.Fprintf(stderr, "handlers gen: %v\n", err)
 		return 1
@@ -291,6 +304,7 @@ func runGen(args []string, stdout, stderr io.Writer) int {
 	}
 
 	doc := buildRoutesDoc(pkg, cfg.sourceRel, cfg.pkgName, cfg.outRel, *prefix)
+	doc.Package.Path = directive.ImportPath(cfg.absOutDir)
 	return writeOrCheckRoutesDoc("gen", cfg, doc, warnLines, *baseline, *strict, *check, stdout, stderr)
 }
 
@@ -348,16 +362,19 @@ func buildRoutesDoc(pkg *directive.Package, sourceRel, pkgName, outRel, prefix s
 		}
 
 		var permKey string
-		if auth == "permission" {
+		var permGo *permGoDoc
+		if auth == "permission" && r.PermName != "" {
+			permGo = &permGoDoc{
+				Import: r.PermImport,
+				Alias:  assignAlias(r.PermImport, r.PermPkgName),
+				Name:   r.PermName,
+			}
+		} else if auth == "permission" {
 			permKey = r.Perm
 			if permKey == "" {
 				permKey = r.Key
 			}
-			if r.PermFrom != "" {
-				pb.addTaken(permKey, r.PermFrom, r.Auth == "unverified")
-			} else {
-				pb.addDeclared(permKey, text, r.PermText, r.Auth == "unverified")
-			}
+			pb.addDeclared(permKey, text, r.PermText, r.Auth == "unverified")
 		}
 
 		restParam := restParamName(r.Path)
@@ -396,19 +413,20 @@ func buildRoutesDoc(pkg *directive.Package, sourceRel, pkgName, outRel, prefix s
 		}
 
 		doc.Routes = append(doc.Routes, routeDoc{
-			Key:        r.Key,
-			Method:     strings.ToUpper(r.Method),
-			Pattern:    r.Path,
-			Name:       r.Handler,
-			Var:        "L10n" + r.Handler,
-			Text:       text,
-			Auth:       auth,
-			View:       r.View,
-			Search:     r.Search,
-			Params:     params,
-			Permission: permKey,
-			MaxBody:    r.MaxBody,
-			Within:     int64(r.Within / time.Second),
+			Key:          r.Key,
+			Method:       strings.ToUpper(r.Method),
+			Pattern:      r.Path,
+			Name:         r.Handler,
+			Var:          "L10n" + r.Handler,
+			Text:         text,
+			Auth:         auth,
+			View:         r.View,
+			Search:       r.Search,
+			Params:       params,
+			Permission:   permKey,
+			PermissionGo: permGo,
+			MaxBody:      r.MaxBody,
+			Within:       int64(r.Within / time.Second),
 		})
 	}
 
@@ -422,7 +440,6 @@ type permAccum struct {
 	count          int
 	firstRouteText string
 	explicitText   string
-	from           string
 	unverified     bool
 }
 
@@ -457,24 +474,6 @@ func (b *permBuilder) addDeclared(key, routeText, explicitText string, unverifie
 	pa.count++
 }
 
-func (b *permBuilder) addTaken(key, from string, unverified bool) {
-	pa, exists := b.byKey[key]
-	if !exists {
-		pa = &permAccum{
-			key:        key,
-			from:       from,
-			unverified: unverified,
-		}
-		b.byKey[key] = pa
-		b.order = append(b.order, key)
-	} else {
-		if unverified {
-			pa.unverified = true
-		}
-	}
-	pa.count++
-}
-
 func (b *permBuilder) docs() []permDoc {
 	out := make([]permDoc, 0, len(b.order))
 	for _, key := range b.order {
@@ -482,14 +481,6 @@ func (b *permBuilder) docs() []permDoc {
 		level := "verified"
 		if pa.unverified {
 			level = "unverified"
-		}
-		if pa.from != "" {
-			out = append(out, permDoc{
-				Key:   key,
-				From:  pa.from,
-				Level: level,
-			})
-			continue
 		}
 		text := directive.Readable(key)
 		if pa.explicitText != "" {
@@ -677,6 +668,11 @@ func compareBaseline(baseBytes []byte, baseLabel, filePosPath string, newDoc rou
 	}
 
 	for _, p := range oldDoc.Permissions {
+		// An entry with no var is a pre-v0.9.0 "from" entry: a permission
+		// the package took from another, whose grants are that package's.
+		if p.Var == "" {
+			continue
+		}
 		if !newPerms[p.Key] {
 			diags = append(diags, directive.Diagnostic{
 				Pos:      pos,

@@ -4,7 +4,8 @@
   "source": "features/spec.yaml",
   "package": {
     "name": "feat",
-    "dir": "out"
+    "dir": "out",
+    "path": "example.com/api/out"
   },
   "surface": "json",
   "prefix": "",

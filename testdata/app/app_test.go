@@ -56,7 +56,7 @@ func TestAdminRoutesHTTPAndLabels(t *testing.T) {
 	h := &admin.H{}
 	g := &handlerstest.Guard{
 		Session: true,
-		Granted: map[string]bool{"orders.manage": true},
+		Granted: map[handlers.Perm]bool{adminroutes.PermOrdersManage: true},
 	}
 	mux := http.NewServeMux()
 	adminroutes.Register(mux, h, g)
@@ -149,7 +149,7 @@ func TestAdminRoutesHTTPAndLabels(t *testing.T) {
 		if rec.Code != 200 || rec.Body.String() != "order:42:tok1" {
 			t.Fatalf("GET /admin/orders/42/tok1 = (%d, %q)", rec.Code, rec.Body.String())
 		}
-		if h.LastRoute.Key != "orders.detail" || h.LastRoute.Permission != "orders.manage" || h.LastRoute.Params[0].From != "orders.list" {
+		if h.LastRoute.Key != "orders.detail" || h.LastRoute.Permission != adminroutes.PermOrdersManage || h.LastRoute.Params[0].From != "orders.list" {
 			t.Errorf("handler route = %+v", h.LastRoute)
 		}
 
@@ -167,7 +167,7 @@ func TestAdminRoutesHTTPAndLabels(t *testing.T) {
 			t.Errorf("without session = %d, want 401", rec401.Code)
 		}
 		g.Session = true
-		g.Granted = map[string]bool{"orders.manage": true}
+		g.Granted = map[handlers.Perm]bool{adminroutes.PermOrdersManage: true}
 	})
 
 	t.Run("URL builders escape segments and preserve rest slashes", func(t *testing.T) {
@@ -367,10 +367,10 @@ func TestAPIRoutesADR0003(t *testing.T) {
 	impl := &toyAPI{}
 	g := &handlerstest.Guard{
 		Session: true,
-		Granted: map[string]bool{
-			"orders.read":     true,
-			"api.get_order":   true,
-			"api.place_order": true,
+		Granted: map[handlers.Perm]bool{
+			apiroutes.PermOrdersRead:    true,
+			apiroutes.PermApiGetOrder:   true,
+			apiroutes.PermApiPlaceOrder: true,
 		},
 	}
 

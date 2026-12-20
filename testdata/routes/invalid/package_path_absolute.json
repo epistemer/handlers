@@ -4,7 +4,8 @@
   "source": "internal/shop",
   "package": {
     "name": "shoproutes",
-    "dir": "internal/shop/shoproutes"
+    "dir": "internal/shop/shoproutes",
+    "path": "/abs/shoproutes"
   },
   "surface": "html",
   "prefix": "/shop",
@@ -17,7 +18,6 @@
       "var": "L10nOrderDetail",
       "text": "Order detail",
       "auth": "permission",
-      "permission": "orders.manage",
       "view": true,
       "search": false,
       "params": [
@@ -31,14 +31,13 @@
           "kind": "segment",
           "label": "Order ID"
         }
-      ]
+      ],
+      "permissionGo": {
+        "import": "example.com/shop/internal/access",
+        "alias": "shopaccess",
+        "name": "ManageOrders"
+      }
     }
   ],
-  "permissions": [
-    {
-      "key": "orders.manage",
-      "from": "123pkg",
-      "level": "verified"
-    }
-  ]
+  "permissions": []
 }

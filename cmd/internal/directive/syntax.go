@@ -81,21 +81,15 @@ var knownDirectives = map[string]bool{
 }
 
 type syntaxConfig struct {
-	routesPkg     string
 	externalTakes map[string]int
 }
 
 // SyntaxOption configures directive syntax checking.
 type SyntaxOption func(*syntaxConfig)
 
-// WithRoutesPackage specifies the routes package name for the package being checked.
-func WithRoutesPackage(pkg string) SyntaxOption {
-	return func(c *syntaxConfig) {
-		c.routesPkg = pkg
-	}
-}
-
-// WithExternalPermCounts specifies counts of external taking routes for single-use warning.
+// WithExternalPermCounts gives, by permission variable name, how many routes
+// of other packages import each of this package's permissions, for the
+// single-use warning.
 func WithExternalPermCounts(counts map[string]int) SyntaxOption {
 	return func(c *syntaxConfig) {
 		c.externalTakes = counts
@@ -199,7 +193,7 @@ func Syntax(files map[string][]byte, opts ...SyntaxOption) (*Package, []Diagnost
 				})
 			}
 
-			rec, rDiags := validateDirectives(lines, fn, funcPos, params, sigErr == "", cfg.routesPkg)
+			rec, rDiags := validateDirectives(lines, fn, funcPos, params, sigErr == "")
 			diags = append(diags, rDiags...)
 			if sigErr == "" {
 				recs = append(recs, rec)
@@ -430,7 +424,7 @@ func isHTTPSelector(expr ast.Expr, selName string, aliases map[string]bool, dot 
 	}
 }
 
-func validateDirectives(lines []parsedLine, fn *ast.FuncDecl, funcPos token.Position, params []Param, isHandler bool, routesPkg string) (routeRec, []Diagnostic) {
+func validateDirectives(lines []parsedLine, fn *ast.FuncDecl, funcPos token.Position, params []Param, isHandler bool) (routeRec, []Diagnostic) {
 	var diags []Diagnostic
 	handlerName := ""
 	if fn.Name != nil {
@@ -584,17 +578,13 @@ func validateDirectives(lines []parsedLine, fn *ast.FuncDecl, funcPos token.Posi
 					Severity: Error,
 					Message:  errMsg,
 				})
-			} else if routesPkg != "" && pv.From != "" && pv.From == routesPkg {
-				diags = append(diags, Diagnostic{
-					Pos:      l.pos,
-					Severity: Error,
-					Message:  fmt.Sprintf("h:perm: %s is this routes package; declare the permission here", pv.From),
-				})
 			} else {
 				rec.permValid = true
 				rec.route.Perm = pv.Key
 				rec.route.PermText = pv.Text
+				rec.route.PermName = pv.Name
 				rec.route.PermFrom = pv.From
+				rec.route.PermPos = l.pos
 			}
 
 		case "view":
@@ -711,6 +701,15 @@ func validateDirectives(lines []parsedLine, fn *ast.FuncDecl, funcPos token.Posi
 			Pos:      rec.permPos,
 			Severity: Error,
 			Message:  fmt.Sprintf("h:perm needs a permission route, not auth %s", rec.route.Auth),
+		})
+	}
+
+	if rec.permValid && rec.route.PermName != "" && rec.route.Auth == "unverified" {
+		// A15: an imported permission carries its own level.
+		diags = append(diags, Diagnostic{
+			Pos:      rec.permPos,
+			Severity: Error,
+			Message:  fmt.Sprintf("h:perm %s from %s: its level is set where it is declared, not by h:auth unverified", rec.route.PermName, rec.route.PermFrom),
 		})
 	}
 
@@ -944,18 +943,14 @@ func checkPackageRoutes(recs []routeRec, cfg syntaxConfig) []Diagnostic {
 		registered = append(registered, r)
 	}
 
-	// Permissions: declared vs taken, texts, unverified agreement, single-use warning, and Perm Go-name collisions.
+	// Permissions: texts, unverified agreement, single-use warning, and Perm
+	// Go-name collisions. An imported permission (A15) is declared where it
+	// comes from, with its text and level; Types checks it.
 	type permTrack struct {
 		key string
 
-		hasDecl     bool
-		declPos     token.Position
 		declText    string
 		declTextPos token.Position
-
-		hasTaken bool
-		takenPkg string
-		takenPos token.Position
 
 		unverifiedKey      string
 		verifiedKey        string
@@ -970,28 +965,20 @@ func checkPackageRoutes(recs []routeRec, cfg syntaxConfig) []Diagnostic {
 	}
 	permVars := make(map[string]goNameEntry)
 
-	type takenOccur struct {
-		permKey string
-		pkg     string
-		pos     token.Position
-	}
-	var takenOccurs []takenOccur
-
 	for _, r := range recs {
 		if r.route.Auth == "public" || r.route.Auth == "session" {
 			continue
 		}
 		var permKey string
 		var permPos token.Position
-		var isTaken bool
-		var fromPkg string
 		var text string
 
+		if r.permValid && r.route.PermName != "" {
+			continue
+		}
 		if r.permValid {
 			permKey = r.route.Perm
 			permPos = r.permPos
-			isTaken = r.route.PermFrom != ""
-			fromPkg = r.route.PermFrom
 			text = r.route.PermText
 		} else if r.keyValid {
 			permKey = r.route.Key
@@ -1006,71 +993,32 @@ func checkPackageRoutes(recs []routeRec, cfg syntaxConfig) []Diagnostic {
 			perms[permKey] = pt
 		}
 
-		if isTaken {
-			takenOccurs = append(takenOccurs, takenOccur{
-				permKey: permKey,
-				pkg:     fromPkg,
-				pos:     permPos,
-			})
-			if pt.hasDecl {
+		pt.declCount++
+		if text != "" {
+			if pt.declText != "" && pt.declText != text {
 				diags = append(diags, Diagnostic{
 					Pos:      permPos,
 					Severity: Error,
-					Message:  fmt.Sprintf("permission %q is declared in this package at %s:%d, so it can't be taken from %s", permKey, filepath.Base(pt.declPos.Filename), pt.declPos.Line, fromPkg),
+					Message:  fmt.Sprintf("permission %q: text %q differs from %q at %s:%d", permKey, text, pt.declText, filepath.Base(pt.declTextPos.Filename), pt.declTextPos.Line),
 				})
-			} else if pt.hasTaken && pt.takenPkg != fromPkg {
-				diags = append(diags, Diagnostic{
-					Pos:      permPos,
-					Severity: Error,
-					Message:  fmt.Sprintf("permission %q is taken from %s at %s:%d, not %s", permKey, pt.takenPkg, filepath.Base(pt.takenPos.Filename), pt.takenPos.Line, fromPkg),
-				})
-			} else if !pt.hasTaken {
-				pt.hasTaken = true
-				pt.takenPkg = fromPkg
-				pt.takenPos = permPos
-			}
-		} else {
-			pt.declCount++
-			if !pt.hasDecl {
-				pt.hasDecl = true
-				pt.declPos = permPos
-				for _, prevTaken := range takenOccurs {
-					if prevTaken.permKey == permKey {
-						diags = append(diags, Diagnostic{
-							Pos:      prevTaken.pos,
-							Severity: Error,
-							Message:  fmt.Sprintf("permission %q is declared in this package at %s:%d, so it can't be taken from %s", permKey, filepath.Base(permPos.Filename), permPos.Line, prevTaken.pkg),
-						})
-					}
-				}
-			}
-			if text != "" {
-				if pt.declText != "" && pt.declText != text {
-					diags = append(diags, Diagnostic{
-						Pos:      permPos,
-						Severity: Error,
-						Message:  fmt.Sprintf("permission %q: text %q differs from %q at %s:%d", permKey, text, pt.declText, filepath.Base(pt.declTextPos.Filename), pt.declTextPos.Line),
-					})
-				} else if pt.declText == "" {
-					pt.declText = text
-					pt.declTextPos = permPos
-				}
-			}
-
-			// Perm Go-name collisions (only for declared permissions)
-			gn := permGoName(permKey)
-			if prev, taken := permVars[gn]; taken && prev.key != permKey {
-				diags = append(diags, Diagnostic{
-					Pos:      permPos,
-					Severity: Error,
-					Message:  fmt.Sprintf("keys %q and %q both give the Go name %s", prev.key, permKey, gn),
-				})
-			} else if !taken {
-				permVars[gn] = goNameEntry{key: permKey, pos: permPos}
+			} else if pt.declText == "" {
+				pt.declText = text
+				pt.declTextPos = permPos
 			}
 		}
 
-		// Unverified agreement among routes in this package (both declared and taken)
+		gn := permGoName(permKey)
+		if prev, taken := permVars[gn]; taken && prev.key != permKey {
+			diags = append(diags, Diagnostic{
+				Pos:      permPos,
+				Severity: Error,
+				Message:  fmt.Sprintf("keys %q and %q both give the Go name %s", prev.key, permKey, gn),
+			})
+		} else if !taken {
+			permVars[gn] = goNameEntry{key: permKey, pos: permPos}
+		}
+
+		// Unverified agreement among the routes that share the permission.
 		if r.route.Auth == "unverified" {
 			if pt.unverifiedKey == "" {
 				pt.unverifiedKey = r.route.Key
@@ -1090,17 +1038,18 @@ func checkPackageRoutes(recs []routeRec, cfg syntaxConfig) []Diagnostic {
 		}
 	}
 
-	// Single-use warning: only for declared permissions (not taken)
+	// Single-use warning: a shared key that only one route uses, counting
+	// the routes of other packages that import its variable.
 	for _, r := range recs {
 		if !r.permValid || r.route.Auth == "public" || r.route.Auth == "session" {
 			continue
 		}
-		if r.route.PermFrom != "" {
+		if r.route.PermName != "" {
 			continue
 		}
 		ext := 0
 		if cfg.externalTakes != nil {
-			ext = cfg.externalTakes[r.route.Perm]
+			ext = cfg.externalTakes[permGoName(r.route.Perm)]
 		}
 		if pt := perms[r.route.Perm]; pt != nil && (pt.declCount+ext) == 1 {
 			diags = append(diags, Diagnostic{

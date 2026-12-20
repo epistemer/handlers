@@ -36,7 +36,7 @@ var Routes = []handlers.Route{
 		Surface: {{$surface}},
 		Auth: {{.auth_const}},
 {{- if .permission}}
-		Permission: {{printf "%q" .permission}},
+		Permission: {{.permission}},
 {{- end}}
 		Label: {{.var}},
 		View: {{.view}},
