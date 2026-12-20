@@ -58,7 +58,7 @@ func (h *H) Order(w http.ResponseWriter, r *http.Request, id ids.OrderID) error
 | `path` | starts `/`, no trailing `/` (unless `/`), `{name}` and trailing `{name...}`, no `{$}` | required |
 | `desc` | non-empty text | readable `key`, with warning |
 | `auth` | `public`, `session`, `unverified` | route's permission at `Verified` |
-| `perm` | `<key>`, `<key> <text>` (the permission's text), or `<key> from <package>` (a permission another routes package declares); only when `auth` is default or `unverified` | route's `key` |
+| `perm` | `<key>`, `<key> <text>` (the permission's text), `<key> from <package>` (a permission another routes package declares), or (A17) `<key> from -` (a permission Go code outside the routes packages declares, such as a business package's own `access.Permission`; the generator declares nothing, `vet` refuses it for a key a routes package declares, and the Go declaration decides the level); only when `auth` is default or `unverified` | route's `key` |
 | `view` | none, or `true`; GET only | off (`false`) |
 | `search` | none, or `true`; GET only | off (`false`) |
 | `body` | `^[1-9][0-9]*(B\|KiB\|MiB\|GiB)$` (`512KiB`, `20MiB`, fits in `int64`, not on `GET`) | registration's `WithMaxBody` |
