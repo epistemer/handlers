@@ -260,9 +260,16 @@ func (k *keyGuard) verify(r *http.Request, count bool) (apikey.Key, error) {
 	}
 }
 
-// can asks whether key may use p; its error is what to answer.
-func can(ctx context.Context, key apikey.Key, ac *access.Access, p *access.Perm) error {
-	err := key.Can(ctx, ac, p)
+// can asks whether key may use p; its error is what to answer. It is
+// apikey's Key.Can over Permissions (A14): an unrevoked key whose scopes
+// grant p, which isn't scoped to a kind, and whose owner holds p.
+func can(ctx context.Context, key apikey.Key, ac Permissions, p *access.Perm) error {
+	var err error
+	if !key.Revoked.IsZero() || !key.Grants(p) || p.Kind() != "" {
+		err = auth.ErrForbidden
+	} else {
+		err = ac.Check(ctx, key.Owner, p)
+	}
 	switch {
 	case err == nil:
 		return nil
@@ -279,7 +286,7 @@ func can(ctx context.Context, key apikey.Key, ac *access.Access, p *access.Perm)
 // check admits a request as a key's, putting the key in the request's
 // context: Mount hands Check a request it owns and uses it afterwards, so
 // the handler sees the value (interface §11.2).
-func (k *keyGuard) check(r *http.Request, rt handlers.Route, p *access.Perm, ac *access.Access) error {
+func (k *keyGuard) check(r *http.Request, rt handlers.Route, p *access.Perm, ac Permissions) error {
 	// A route that asks for a person's proof is no route for a key, and
 	// saying so before the key is looked at lets nobody probe keys there.
 	if rt.Within > 0 {
@@ -309,7 +316,7 @@ func (k *keyGuard) check(r *http.Request, rt handlers.Route, p *access.Perm, ac 
 // closure doesn't keep r). It counts no try and records nothing as used. A
 // request that already passed Check answers from the key it was admitted
 // with.
-func (k *keyGuard) admit(r *http.Request, ac *access.Access, perm func(handlers.Perm) (*access.Perm, bool)) func(handlers.Route) bool {
+func (k *keyGuard) admit(r *http.Request, ac Permissions, perm func(handlers.Perm) (*access.Perm, bool)) func(handlers.Route) bool {
 	ctx := r.Context()
 	_, hasSession := auth.From(ctx)
 	surrogate := r.Clone(ctx) // headers and client, for the closure to use without r

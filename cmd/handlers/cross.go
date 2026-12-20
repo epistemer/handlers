@@ -132,7 +132,7 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 		}
 	}
 
-	// A14: a route imports a permission by its Go variable. When the
+	// A15: a route imports a permission by its Go variable. When the
 	// variable is another routes package's, that package must declare it.
 	type crossPackage struct {
 		dir  string
@@ -370,7 +370,7 @@ func muxConflicts(a, b string) bool {
 
 // countCommittedTakingRoutes counts, per permission variable, the routes of
 // the module's other committed routes files that import it from the routes
-// package at importPath (A14).
+// package at importPath (A15).
 func countCommittedTakingRoutes(modRoot, skipSource, skipOutRel, importPath string) map[string]int {
 	counts := make(map[string]int)
 	if modRoot == "" || importPath == "" {

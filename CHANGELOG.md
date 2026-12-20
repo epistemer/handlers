@@ -12,7 +12,7 @@ Decided by epistemer on 2026-12-16. The design is
 
 ### Changed
 - **Breaking:** `Route.Permission` is a `handlers.Perm` (`Key() string`),
-  the permission itself, not its key (A14). `*access.Perm` implements it;
+  the permission itself, not its key (A15). `*access.Perm` implements it;
   the root module still doesn't require auth. The routes generator writes
   the permission's variable: the generated one, or the one it imports.
 - **Breaking:** importing a permission has one form,
@@ -30,6 +30,14 @@ Decided by epistemer on 2026-12-16. The design is
   `handlerstest.Perm(key)` makes a permission for tests without auth.
 - `authguard` checks the route's `*access.Perm` by identity and refuses, at
   registration, any other value or one `access` doesn't declare.
+- `authguard`: `New` takes a `Permissions` interface (`Can`, `Check`)
+  instead of `*access.Access`, which still satisfies it, so an app can check
+  permissions held in PostgreSQL through `auth/accesspg`'s `Pooled` (A14).
+  `authguard` requires `auth/apikey` v0.2.0. For `authguard/v0.7.0`.
+- `handlers openapi` accepts an API key in a header (`type: apiKey, in:
+  header`) as a security scheme beside HTTP bearer, the scheme `WithAPIKeys`
+  reads; the refusal for other schemes says so, and an API key on an
+  `x-auth: session` operation is an error (A14). For `cmd/v0.7.0`.
 
 ### Added
 - An imported permission is checked by `gen`, `vet` and the language server

@@ -30,7 +30,7 @@ func TestMountRefusesAnInvalidWithin(t *testing.T) {
 	}
 }
 
-// A14: a Permission route carries its permission, and no other route
+// A15: a Permission route carries its permission, and no other route
 // carries one; a table that breaks this is stopped at registration.
 func TestMountRefusesAMissingOrStrayPermission(t *testing.T) {
 	p := permOf("orders.manage")

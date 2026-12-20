@@ -230,7 +230,7 @@ func checkPackageDir(dir string) ([]directive.Diagnostic, error) {
 
 // vetContext finds, for a handler package directory checked without gen's
 // flags, how many routes of other committed routes files import each of its
-// permissions, as gen counts them (A14). Its routes package is the committed
+// permissions, as gen counts them (A15). Its routes package is the committed
 // routes file's whose source is dir; before the package's first gen there is
 // none, and no route can import its permissions yet.
 func vetContext(dir string) map[string]int {

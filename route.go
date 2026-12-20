@@ -57,7 +57,7 @@ func (a Auth) String() string {
 	}
 }
 
-// Perm is the permission a Permission route needs (A14). The routes
+// Perm is the permission a Permission route needs (A15). The routes
 // generator fills Route.Permission with the typed permission itself: the
 // *access.Perm that the routes package declares, takes from another routes
 // package, or imports from the Go package that declares it. handlers reads
@@ -75,7 +75,7 @@ type Route struct {
 	Pattern    string // the path as declared, without the prefix
 	Surface    Surface
 	Auth       Auth
-	Permission Perm      // the permission itself when Auth is Permission (A14); nil otherwise
+	Permission Perm      // the permission itself when Auth is Permission (A15); nil otherwise
 	Label      i18n.TKer // route.<key>
 	View       bool
 	Searchable bool

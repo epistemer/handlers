@@ -142,7 +142,13 @@ func TestOpenAPI72Rows(t *testing.T) {
 		{"no_security.yaml", `GET /orders: no security; write security: [] for a public operation`},
 		{"optional_security.yaml", `GET /orders: optional security isn't supported`},
 		{"unknown_scheme.yaml", `GET /orders: security names undeclared scheme "missingAuth"`},
-		{"not_http_bearer.yaml", `GET /orders: scheme "apiKeyAuth" isn't http bearer`},
+		{"not_http_bearer.yaml", `GET /orders: scheme "basicAuth" is neither http bearer nor an API key in a header`},
+		{"api_key_not_header.yaml", `GET /orders: scheme "apiKeyAuth": an API key goes in a header`},
+		{"security_both_schemes.yaml", `GET /orders: a security requirement names more than one scheme (both would be needed); list each scheme as its own requirement`},
+		{"api_key_authorization_header.yaml", `GET /orders: scheme "apiKeyAuth": an API key can't use the authorization header, which a session uses`},
+		{"api_key_two_headers.yaml", `GET /orders: scheme "keyB": API keys in two headers (X-API-Key and X-Other-Key); a guard reads one`},
+		{"x_within_api_key.yaml", `GET /orders: x-within with an API key: a key can't prove a person was present; drop the key scheme from this operation`},
+		{"session_api_key.yaml", `GET /me: x-auth: session takes no API key: a key reaches only a permission route`},
 		{"public_x_permission.yaml", `GET /orders: x-permission on a public operation`},
 		{"public_x_auth.yaml", `GET /orders: x-auth on a public operation`},
 		{"x_auth_with_x_permission.yaml", `GET /orders: x-auth: session takes no x-permission`},
@@ -200,6 +206,36 @@ func TestOpenAPI72Rows(t *testing.T) {
 			}
 		})
 	}
+
+	// A14: an API key in a header is accepted on a permission route.
+	t.Run("api_key_header", func(t *testing.T) {
+		tmpMod := t.TempDir()
+		if err := os.WriteFile(filepath.Join(tmpMod, "go.mod"), []byte("module example.com/k\n\ngo 1.26.0\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(errDir, "session_api_key.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := strings.Replace(string(b), "      x-auth: session\n", "      x-permission: me.read\n", 1)
+		if err := os.WriteFile(filepath.Join(tmpMod, "spec.yaml"), []byte(spec), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, stderr := runBin(t, bin, tmpMod, "", "openapi", "-out", "out", "spec.yaml")
+		if code != 0 || strings.Contains(stdout, "scheme") {
+			t.Fatalf("an API key header on a permission route = (%d, %q, %q)", code, stdout, stderr)
+		}
+		// The route is the permission route the spec declared, not public.
+		routes, err := os.ReadFile(filepath.Join(tmpMod, "out", "zz_out.routes.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{`"auth": "permission"`, `"permission": "me.read"`} {
+			if !strings.Contains(string(routes), want) {
+				t.Errorf("the generated routes lack %s:\n%s", want, routes)
+			}
+		}
+	})
 
 	t.Run("bad_key_prefix", func(t *testing.T) {
 		tmpMod := t.TempDir()

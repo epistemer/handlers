@@ -43,7 +43,7 @@ func TestConformanceSchema(t *testing.T) {
 }
 
 // TestSchemaPermissionFrom checks a permission entry: key, var, text and
-// level, and (A14) no from or alias, which are retired.
+// level, and (A15) no from or alias, which are retired.
 func TestSchemaPermissionFrom(t *testing.T) {
 	b, err := os.ReadFile("../../schema/routes.v1.json")
 	if err != nil {

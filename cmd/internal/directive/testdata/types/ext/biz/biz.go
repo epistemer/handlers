@@ -1,4 +1,4 @@
-// Package biz declares permissions the way business code does (A14).
+// Package biz declares permissions the way business code does (A15).
 package biz
 
 import "github.com/epistemer/auth/access"

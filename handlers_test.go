@@ -858,7 +858,7 @@ func TestMountHandleHTTPAndWriter(t *testing.T) {
 }
 
 // perms holds one permission per key, so a route table and Granted written
-// by hand share the value (A14).
+// by hand share the value (A15).
 var (
 	permsMu sync.Mutex
 	perms   = map[string]handlers.Perm{}

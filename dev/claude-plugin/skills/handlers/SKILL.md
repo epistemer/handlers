@@ -310,7 +310,7 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   the same. Without it: the route's text when one route of the declaring
   package uses it, else the readable key. Give shared permissions a text:
   it's what an admin sees when granting.
-- **Importing a permission declared elsewhere** (v0.7.0, A14): one form,
+- **Importing a permission declared elsewhere** (v0.7.0, A15): one form,
   `//h:perm <Name> from <package>`. `<Name>` is an exported `*access.Perm`
   variable and `<package>` the name the handler's file imports its package
   by: another routes package (`//h:perm PermOrdersRead from apiroutes`) or
@@ -329,7 +329,7 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   v0.4.0 `<key> from <package>` and the `<package>.<Name>` forms are
   retired, and their errors give the line to write
   (`write "h:perm PermOrdersRead from apiroutes"`).
-- **The route table carries the permission itself** (v0.7.0, A14):
+- **The route table carries the permission itself** (v0.7.0, A15):
   `Route.Permission` is a `handlers.Perm` (`Key() string`), the generated
   `Perm<Key>` variable or the imported one (`apiroutes.PermOrdersRead`,
   `shop.CancelOrders`), so grants, checks and routes meet at one Go value.
@@ -338,6 +338,16 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
 - `authguard.New(a, ac)` panics if `a` or `ac` is nil. `Prepare` fails if
   any `Permission` route's permission isn't an `*access.Perm` that
   `access.Permissions()` holds.
+- **`ac` is any `authguard.Permissions`** (`Can`, `Check`; authguard v0.7.0,
+  A14): `auth/access`'s `*Access`, or, when the groups live in PostgreSQL,
+  `auth/accesspg`'s `ac.Pooled()` (accesspg v0.2.0). API keys are judged
+  through the same store: the key's scopes grant the permission and its
+  owner holds it there.
+- **An API's keys in the spec** (cmd v0.7.0, A14): declare
+  `apiKey: {type: apiKey, in: header, name: X-API-Key}` under
+  `securitySchemes` and name it in `security`, on permission operations only.
+  `handlers openapi` refuses an API key in a query or cookie, and one on an
+  `x-auth: session` operation.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, and refuses `Public`. Refusals (`ErrNoSession` 401,
   `ErrNotVerified`/`ErrStale`/`ErrForbidden` 403) flow to the error writer.

@@ -187,11 +187,11 @@ func Types(ctx context.Context, dir string, pkg *Package, out string, opts ...Ty
 	return diags, nil
 }
 
-// accessPath is the package whose *Perm a route's permission is (A14).
+// accessPath is the package whose *Perm a route's permission is (A15).
 const accessPath = "github.com/epistemer/auth/access"
 
 // ImportPath returns the import path of the package in dir, from the
-// go.mod above it; "" when dir is outside a module (A14).
+// go.mod above it; "" when dir is outside a module (A15).
 func ImportPath(dir string) string {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
@@ -200,7 +200,7 @@ func ImportPath(dir string) string {
 	return computeOutImportPath(filepath.Clean(dir), modDir, modPath)
 }
 
-// resolvePermImport resolves "h:perm <Name> from <package>" (A14) through
+// resolvePermImport resolves "h:perm <Name> from <package>" (A15) through
 // the imports of the file that declares the handler: <package> is a package
 // that file imports, other than this package's own routes package, and
 // <Name> a permission it declares. It records the import path and package
@@ -291,7 +291,7 @@ func resolvePermImport(lpkg *packages.Package, dir string, pkg *Package, out str
 }
 
 // ResolvePermImportPath checks x-permission's "<Name> from <import path>"
-// (A14), loading the package from dir. It returns the package's name, or a
+// (A15), loading the package from dir. It returns the package's name, or a
 // message saying what is wrong.
 func ResolvePermImportPath(dir, importPath, name string) (pkgName, msg string) {
 	modDir, modPath := findModuleInfo(dir)

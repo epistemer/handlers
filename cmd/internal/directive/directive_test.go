@@ -382,7 +382,7 @@ func TestParsePerm(t *testing.T) {
 			prefix: "x-permission",
 			errMsg: `x-permission "bad-key" is not a key`,
 		},
-		// A14: one form imports a permission declared elsewhere.
+		// A15: one form imports a permission declared elsewhere.
 		{
 			in:     "CancelOrders from shop",
 			prefix: "h:perm",

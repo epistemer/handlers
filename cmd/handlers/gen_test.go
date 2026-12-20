@@ -557,7 +557,7 @@ func (h *H) BItem(w http.ResponseWriter, r *http.Request, name string) error { r
 	}
 }
 
-func TestVetA14CrossPackageChecks(t *testing.T) {
+func TestVetA15CrossPackageChecks(t *testing.T) {
 	bin := buildHandlers(t)
 
 	// A module whose routes package apiroutes declares one permission in its

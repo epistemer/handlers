@@ -705,7 +705,7 @@ func validateDirectives(lines []parsedLine, fn *ast.FuncDecl, funcPos token.Posi
 	}
 
 	if rec.permValid && rec.route.PermName != "" && rec.route.Auth == "unverified" {
-		// A14: an imported permission carries its own level.
+		// A15: an imported permission carries its own level.
 		diags = append(diags, Diagnostic{
 			Pos:      rec.permPos,
 			Severity: Error,
@@ -944,7 +944,7 @@ func checkPackageRoutes(recs []routeRec, cfg syntaxConfig) []Diagnostic {
 	}
 
 	// Permissions: texts, unverified agreement, single-use warning, and Perm
-	// Go-name collisions. An imported permission (A14) is declared where it
+	// Go-name collisions. An imported permission (A15) is declared where it
 	// comes from, with its text and level; Types checks it.
 	type permTrack struct {
 		key string

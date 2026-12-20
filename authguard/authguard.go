@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"sync"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 
 type guard struct {
 	a  *auth.Auth
-	ac *access.Access
+	ac Permissions
 
 	keys *keyGuard // nil without WithAPIKeys
 
@@ -30,16 +31,40 @@ type guard struct {
 // Option configures New.
 type Option func(*guard)
 
+// Permissions is what the guard asks of the store that says who holds a
+// permission (A14): a requirement for a session, and a check of a user ID,
+// which an API key's owner is. auth/access's *Access is one; an app that
+// keeps its groups in PostgreSQL passes auth/accesspg's Pooled.
+type Permissions interface {
+	Can(p *access.Perm) auth.Requirement
+	Check(ctx context.Context, id auth.UserID, p *access.Perm) error
+}
+
+var _ Permissions = (*access.Access)(nil)
+
+func isNilKind(k reflect.Kind) bool {
+	switch k {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan, reflect.Interface:
+		return true
+	}
+	return false
+}
+
 // New returns a Guard over auth: session routes need a verified session
 // (a.Check), permission routes a.Check with ac.Can of the declared
 // permission. A route with a Within window (A11) also needs a proof made no
 // longer ago than the window (auth.Within): an older proof is auth.ErrStale.
 // It panics if a or ac is nil.
-func New(a *auth.Auth, ac *access.Access, opts ...Option) handlers.Guard {
+func New(a *auth.Auth, ac Permissions, opts ...Option) handlers.Guard {
 	if a == nil {
 		panic("authguard: nil auth")
 	}
 	if ac == nil {
+		panic("authguard: nil access")
+	}
+	// A typed nil (*access.Access, accesspg's *Pooled, a map) is a non-nil
+	// interface that panics on the first request.
+	if rv := reflect.ValueOf(ac); isNilKind(rv.Kind()) && rv.IsNil() {
 		panic("authguard: nil access")
 	}
 	g := &guard{a: a, ac: ac}
@@ -49,7 +74,7 @@ func New(a *auth.Auth, ac *access.Access, opts ...Option) handlers.Guard {
 	return g
 }
 
-// perm returns a route's permission (A14): the *access.Perm the route table
+// perm returns a route's permission (A15): the *access.Perm the route table
 // carries, when access declares it. Any other value, nil included, is false.
 func (g *guard) perm(v handlers.Perm) (*access.Perm, bool) {
 	g.permsOnce.Do(func() {
@@ -93,7 +118,7 @@ func reqs(rt handlers.Route, rest ...auth.Requirement) []auth.Requirement {
 }
 
 // Prepare verifies that rt's permission, if any, is an *access.Perm that
-// access declares (A14).
+// access declares (A15).
 // Unknown Auth values panic per interface §12.2.
 func (g *guard) Prepare(rt handlers.Route) error {
 	if rt.Within < 0 || (rt.Within != 0 && rt.Auth == handlers.Public) {

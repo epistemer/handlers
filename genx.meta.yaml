@@ -65,7 +65,7 @@ generators:
           | if .lit != "" then .parts + [{is_lit: true, lit: .lit}] else .parts end
         end;
 
-      # A14: the Go expression of a route's permission, and the package it
+      # A15: the Go expression of a route's permission, and the package it
       # imports for it: the routes package's own variable, or a variable it
       # imports, declared in business code or another routes package. When
       # a routes file of the run has the imported path, it must declare the
@@ -93,7 +93,7 @@ generators:
               end
           end;
 
-      # A14: a routes package imports the routes packages whose permissions
+      # A15: a routes package imports the routes packages whose permissions
       # its routes import, so those imports must not go round in a circle.
       def takes_graph($docs):
         ([ $docs[] | select((.package.path // "") != "") | {key: .package.path, value: .package.dir} ] | from_entries) as $dirs

@@ -276,7 +276,7 @@ func TestPermissionsTwoFilesError(t *testing.T) {
 	}
 }
 
-// A14: a routes package whose routes all import their permissions declares
+// A15: a routes package whose routes all import their permissions declares
 // none, so it gets no permissions file.
 func TestPermissionsAllImported(t *testing.T) {
 	tmp := t.TempDir()
@@ -350,11 +350,11 @@ func TestPermissionsUnknownLevelError(t *testing.T) {
 	}
 }
 
-// A14: a route table carries the permission itself. A permission the
+// A15: a route table carries the permission itself. A permission the
 // package declares is its own variable; one a route imports is the variable
 // of the package it imports it from, business code or another routes
 // package, which the routes package imports by its path.
-func TestRoutesA14PermissionValues(t *testing.T) {
+func TestRoutesA15PermissionValues(t *testing.T) {
 	type perm struct {
 		key string
 	}

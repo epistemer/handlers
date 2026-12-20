@@ -62,7 +62,7 @@ type Route struct {
 	Perm     string // "" when not given
 	PermText string // "" when not given
 	// PermName and PermFrom are an imported permission, "h:perm <Name>
-	// from <package>" (A14): the exported variable and the name the
+	// from <package>" (A15): the exported variable and the name the
 	// handler's file imports its package by. Types resolves PermFrom into
 	// PermImport and PermPkgName; all "" when not given.
 	PermName     string
@@ -143,7 +143,7 @@ func ParseWithin(s, prefix string) (time.Duration, string) {
 
 // PermValue holds the parsed parts of a perm or x-permission directive.
 // Either Key is set (a permission this package declares, with an optional
-// Text) or Name and From are (A14: a permission declared elsewhere, imported
+// Text) or Name and From are (A15: a permission declared elsewhere, imported
 // by its Go variable).
 type PermValue struct {
 	Key  string
@@ -180,7 +180,7 @@ var importPathPattern = regexp.MustCompile(`^[A-Za-z0-9_.~+-]+(/[A-Za-z0-9_.~+-]
 //	<Name> from <package>
 //
 // The last form imports a permission declared elsewhere by its exported Go
-// variable (A14). For h:perm, <package> is the name the handler's file
+// variable (A15). For h:perm, <package> is the name the handler's file
 // imports the package by; for x-permission, which has no imports, it is the
 // package's import path. prefix is "h:perm" or "x-permission". If invalid,
 // it returns a non-empty diagnostic message.

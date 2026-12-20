@@ -32,7 +32,7 @@ type routesDoc struct {
 type packageDoc struct {
 	Name string `json:"name"`
 	Dir  string `json:"dir"`
-	// Path is the routes package's import path (A14), so the generator can
+	// Path is the routes package's import path (A15), so the generator can
 	// tell a route that imports one of its permissions; "" outside a module.
 	Path string `json:"path,omitempty"`
 }
@@ -49,7 +49,7 @@ type routeDoc struct {
 	Search     bool       `json:"search"`
 	Params     []paramDoc `json:"params"`
 	Permission string     `json:"permission,omitempty"`
-	// PermissionGo is h:perm's Go form (A14): the permission a Go package
+	// PermissionGo is h:perm's Go form (A15): the permission a Go package
 	// declares, in place of Permission.
 	PermissionGo *permGoDoc `json:"permissionGo,omitempty"`
 	MaxBody      int64      `json:"maxBody,omitempty"`
@@ -77,7 +77,7 @@ type permDoc struct {
 	Level string `json:"level"`
 }
 
-// permGoDoc is a permission the route imports by its Go variable (A14):
+// permGoDoc is a permission the route imports by its Go variable (A15):
 // one a business package declares, or another routes package's.
 type permGoDoc struct {
 	Import string `json:"import"`

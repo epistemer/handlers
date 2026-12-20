@@ -23,7 +23,7 @@ var (
 	ErrOrderAlreadyCancelled = errors.Key("errors.shop.order_already_cancelled", "order already cancelled", errors.Conflict)
 )
 
-// CancelOrders is a permission the shop declares itself (A14). The admin
+// CancelOrders is a permission the shop declares itself (A15). The admin
 // cancel route imports it with //h:perm CancelOrders from shop, so the route
 // table carries this very value, and the shop can grant or check it
 // anywhere.

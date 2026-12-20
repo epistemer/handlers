@@ -182,7 +182,7 @@ func TestPrepareAndMount(t *testing.T) {
 	if err == nil || err.Error() != wantMsg {
 		t.Fatalf("Prepare(undeclared) = %v, want %q", err, wantMsg)
 	}
-	// A14: an *access.Perm that access doesn't declare is refused too.
+	// A15: an *access.Perm that access doesn't declare is refused too.
 	stray := undeclared
 	stray.Permission = &access.Perm{}
 	if err := g.Prepare(stray); err == nil || err.Error() != `authguard: route "secret.route": permission "" isn't declared` {

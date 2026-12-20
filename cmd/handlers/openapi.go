@@ -127,7 +127,7 @@ type openAPIOpInfo struct {
 	permKey  string
 	permText string
 	// permName and permImport are x-permission's "<Name> from <import
-	// path>" (A14); permGo is the route's import of it.
+	// path>" (A15); permGo is the route's import of it.
 	permName   string
 	permImport string
 	permGo     *permGoDoc
@@ -332,7 +332,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 		declTextLoc string
 	}
 	permTracks := make(map[string]*openAPIPermTrack)
-	// A14: the alias the routes package imports a permission's package by.
+	// A15: the alias the routes package imports a permission's package by.
 	importAliases := make(map[string]string)
 	usedAliases := maps.Clone(reservedAliases)
 	importAlias := func(importPath, name string) string {
@@ -802,6 +802,7 @@ func schemaTypeDesc(s *openapi3.Schema) string {
 
 func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, addErr func(loc, msg string)) (auth string, pv directive.PermValue, hasXPerm bool) {
 	isPublic := op.Security != nil && len(*op.Security) == 0
+	usesKey := false
 	if !isPublic {
 		var reqs openapi3.SecurityRequirements
 		if op.Security != nil {
@@ -821,7 +822,13 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 			if hasEmpty {
 				addErr(loc, "optional security isn't supported")
 			}
+			keyHeader := ""
 			for _, req := range reqs {
+				// A requirement that names two schemes means both in OpenAPI;
+				// authguard admits one credential, so it would become "either".
+				if len(req) > 1 {
+					addErr(loc, "a security requirement names more than one scheme (both would be needed); list each scheme as its own requirement")
+				}
 				for _, schemeName := range slices.Sorted(maps.Keys(req)) {
 					var ss *openapi3.SecuritySchemeRef
 					if spec.Components != nil && spec.Components.SecuritySchemes != nil {
@@ -831,8 +838,27 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 						addErr(loc, fmt.Sprintf("security names undeclared scheme %q", schemeName))
 						continue
 					}
-					if ss.Value.Type != "http" || !strings.EqualFold(ss.Value.Scheme, "bearer") {
-						addErr(loc, fmt.Sprintf("scheme %q isn't http bearer", schemeName))
+					// A14: an API key in a header is what authguard's
+					// WithAPIKeys reads; a bearer token is a session's.
+					switch {
+					case ss.Value.Type == "http" && strings.EqualFold(ss.Value.Scheme, "bearer"):
+					case ss.Value.Type == "apiKey" && ss.Value.In == "header":
+						usesKey = true
+						name := ss.Value.Name
+						switch {
+						case strings.TrimSpace(name) == "":
+							addErr(loc, fmt.Sprintf("scheme %q: an API key header needs a name", schemeName))
+						case strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Cookie"):
+							addErr(loc, fmt.Sprintf("scheme %q: an API key can't use the %s header, which a session uses", schemeName, name))
+						case keyHeader != "" && !strings.EqualFold(keyHeader, name):
+							addErr(loc, fmt.Sprintf("scheme %q: API keys in two headers (%s and %s); a guard reads one", schemeName, keyHeader, name))
+						default:
+							keyHeader = name
+						}
+					case ss.Value.Type == "apiKey":
+						addErr(loc, fmt.Sprintf("scheme %q: an API key goes in a header", schemeName))
+					default:
+						addErr(loc, fmt.Sprintf("scheme %q is neither http bearer nor an API key in a header", schemeName))
 					}
 				}
 			}
@@ -856,8 +882,13 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 		xAuth, ok := rawAuth.(string)
 		if !ok || xAuth != "session" {
 			addErr(loc, "x-auth must be session")
-		} else if hasXPermExt {
-			addErr(loc, "x-auth: session takes no x-permission")
+		} else {
+			if hasXPermExt {
+				addErr(loc, "x-auth: session takes no x-permission")
+			}
+			if usesKey {
+				addErr(loc, "x-auth: session takes no API key: a key reaches only a permission route")
+			}
 		}
 		if hasXPermExt {
 			checkXPermValue(loc, rawPerm, addErr)
@@ -866,6 +897,11 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 	}
 
 	if hasXPermExt {
+		// A key can't prove it was used a moment ago: authguard answers a key
+		// on a route with a window that it needs a person.
+		if _, within := op.Extensions["x-within"]; within && usesKey {
+			addErr(loc, "x-within with an API key: a key can't prove a person was present; drop the key scheme from this operation")
+		}
 		pv, valid := checkXPermValue(loc, rawPerm, addErr)
 		if valid {
 			return "permission", pv, true

@@ -107,7 +107,7 @@ func (m *Mount) handle(i int, handlerNil bool, build func(ew ErrorWriter) http.H
 		panic(fmt.Sprintf("handlers: route %s: invalid Within %v", rt.Key, rt.Within))
 	}
 	if (rt.Auth == Permission) != (rt.Permission != nil) {
-		// A14: a Permission route carries its permission, and no other route
+		// A15: a Permission route carries its permission, and no other route
 		// carries one.
 		panic(fmt.Sprintf("handlers: route %s: auth %v with permission %v", rt.Key, rt.Auth, rt.Permission))
 	}

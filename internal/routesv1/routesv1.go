@@ -192,7 +192,7 @@ func Check(v any) error {
 				}
 			}
 			if g, ok := r["permissionGo"].(map[string]any); ok {
-				// A14: a permission's package shares the routes package's imports.
+				// A15: a permission's package shares the routes package's imports.
 				uses = append(uses, use{g, fmt.Sprintf("routes[%d].permissionGo.alias", i)})
 			}
 			for _, u := range uses {
@@ -266,7 +266,7 @@ func checkPackage(pkg map[string]any, add func(loc, msg string)) {
 	}
 
 	if raw, ok := pkg["path"]; ok {
-		// A14: the routes package's import path, so the generator can tell
+		// A15: the routes package's import path, so the generator can tell
 		// a route that imports one of its permissions.
 		if s, ok := raw.(string); !ok {
 			add("package.path", "must be a string")
@@ -440,7 +440,7 @@ func checkRoute(
 		}
 	}
 
-	// permissionGo (A14): a permission declared elsewhere, in business code
+	// permissionGo (A15): a permission declared elsewhere, in business code
 	// or another routes package, which the route imports by its Go
 	// variable, in place of permission.
 	rawGo, hasGo := r["permissionGo"]
@@ -839,7 +839,7 @@ func checkParam(
 	}
 }
 
-// checkPermissionGo checks a route's permissionGo (A14): the import path,
+// checkPermissionGo checks a route's permissionGo (A15): the import path,
 // the alias the routes package imports it by, and the exported variable.
 func checkPermissionGo(loc string, m map[string]any, add func(loc, msg string)) {
 	if raw, ok := m["import"]; !ok {
@@ -893,7 +893,7 @@ func checkPermission(
 		}
 	}
 
-	// Rule 13 (A14): a permission declared elsewhere is imported by the
+	// Rule 13 (A15): a permission declared elsewhere is imported by the
 	// route, with permissionGo; this list holds the document's own.
 	if _, ok := p["from"]; ok {
 		add(loc+".from", "retired: a route imports a permission declared elsewhere with permissionGo")

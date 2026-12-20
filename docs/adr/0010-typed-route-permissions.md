@@ -4,7 +4,7 @@
 |---|---|
 | Status | Accepted |
 | Date | 2026-12-16 |
-| Roadmap item | A14 |
+| Roadmap item | A15 |
 | Deciders | epistemer; proposed by Claude |
 
 ## Context
