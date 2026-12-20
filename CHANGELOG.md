@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `authguard/authguardtest` (A16): the test every `authguard.Permissions`
+  store must pass. `Run` checks that sessions and keys' owners refuse alike
+  (a permission not held, an owner who holds nothing, an undeclared handle,
+  no caller, an unverified session), that a permission taken away is
+  refused at once, and that a store that can't answer returns an error that
+  is no refusal. `auth/access`'s `*Access` passes it. For the next
+  `authguard` release.
+
 ## [v0.7.0] - 2026-12-20
 
 The root module has no change; `authguard`, `openapi` and `cmd` are released

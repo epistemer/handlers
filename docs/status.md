@@ -3,6 +3,26 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-20 — A16: the shared store test
+
+- **Decided by epistemer** (2026-12-20, "Add the test"): `Permissions` keeps
+  its two methods, since an app may answer sessions and keys from different
+  places (zaynpay now answers keys from each device agent's own
+  permissions), and every store gets one shared test that both refuse
+  alike. This answers the second design point of the A14 review fixes below.
+- **Landed** (pull request): `authguard/authguardtest` with `Run`,
+  `Problems` and `IsRefusal`; `auth/access`'s store and a store that answers
+  from two places pass it; three bad stores (one that answers a copied
+  handle, one that keeps a taken-away permission, one that turns an outage
+  into "allowed") each fail with the one problem expected.
+- **Decided for you (defaults):** the test checks what a store decides, not
+  what a key's own record decides (revoked, expired, scopes), which the
+  guard judges first for every store. It is A16 because handlers PR 42 holds
+  A15. It is additive, so it takes the next `authguard` minor version; if
+  PR 42 is released first, that release's number moves up by one.
+- **Still with you:** whether a route's spec security list restricts who
+  may call it (the first design point below).
+
 ## 2026-12-20 — A14 review fixes
 
 - **Review (Gemini 4 Neon (High), 44,736 tokens, on zaynpay's list):** no

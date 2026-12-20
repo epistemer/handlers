@@ -330,7 +330,20 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   A14): `auth/access`'s `*Access`, or, when the groups live in PostgreSQL,
   `auth/accesspg`'s `ac.Pooled()` (accesspg v0.2.0). API keys are judged
   through the same store: the key's scopes grant the permission and its
-  owner holds it there.
+  owner holds it there. A store may answer sessions (`Can`) and keys
+  (`Check`) from different places, as zaynpay does (staff groups for
+  sessions, each device agent's own permissions for keys).
+- **Test a store with `authguardtest`** (A16): every `Permissions` an app
+  writes or wires runs `authguardtest.Run(t, authguardtest.Store{…})` with a
+  permission its fixture holds (`Held`), one it doesn't (`NotHeld`), a
+  session `Holder`, a key `KeyOwner` (either may be empty), a `Nobody`, and
+  optionally `Revoke` (take `Held` away; the same store must refuse at once)
+  and `Unavailable` (a context the store can't answer in; it must return an
+  error that is no refusal, never allowed or `ErrForbidden`). Both halves
+  must refuse an undeclared handle (a copy of the declared `*access.Perm`),
+  a permission not held, an owner who holds nothing, no caller, and an
+  unverified session. A key's own record (revoked, expired, scopes) is
+  judged by the guard before the store and needs no fixture.
 - **An API's keys in the spec** (cmd v0.7.0, A14): declare
   `apiKey: {type: apiKey, in: header, name: X-API-Key}` under
   `securitySchemes` and name it in `security`, on permission operations only.

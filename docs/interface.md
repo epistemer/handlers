@@ -695,6 +695,24 @@ var (
 )
 ```
 
+```go
+package authguardtest // import "github.com/epistemer/handlers/authguard/authguardtest"
+
+// (A16) The test every Permissions store must pass: sessions (Can) and
+// keys' owners (Check) refuse alike.
+type Store struct {
+	Permissions authguard.Permissions
+	Held, NotHeld *access.Perm // declared; Holder and KeyOwner hold Held only
+	Holder, KeyOwner, Nobody auth.UserID // Holder or KeyOwner may be ""
+	Revoke      func() error           // optional: take Held away from both
+	Unavailable func() context.Context // optional: a context the store can't answer in
+}
+
+func Run(t testing.TB, s Store)    // t.Error for each of Problems(s)
+func Problems(s Store) []string     // nothing when s passes
+func IsRefusal(err error) bool      // auth's ErrNoSession, ErrNotVerified, ErrStale, ErrForbidden
+```
+
 Refusals are auth's errors (`ErrNoSession` 401; `ErrNotVerified`,
 `ErrStale`, `ErrForbidden` 403) and reach the route's error writer.
 
@@ -1054,3 +1072,4 @@ client SDK pipeline; a language server in the Claude Code plugin.
 - **A12** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F37, recurred in every part of I3): `handlers gen` no longer refuses a link to a builder of the package it is about to write, or an import of that package before it exists, which A6 made an error. `gen` writes only the route table, and the builders come after it from the routes generator, so it cannot check the link itself: `vet`, which runs after generation, and the compiler are the check. Every other type error still stops `gen`. Changes A6's refusal; `vet` and the language server keep A6's messages. See ADR 0009.
 - **A13** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F56, auth's A33 and `auth/apikey`): `authguard.New` takes options; `WithAPIKeys(keys, header, …)` admits a key on a permission route of the JSON surface (verify, scope and owner, never a session route, a page or a route with a window), `KeyFrom`, a per-client limit on wrong keys, `ErrTooManyKeys`, `ErrKeyUnavailable`, `ErrNeedsPerson`; `Guard.Check` may replace `*r` (§11.2). `authguard` requires auth v0.5.0 and `auth/apikey` v0.1.0. The window of A11 becomes `auth.Within` in the same module.
 - **A14** (2026-12-19, for authguard v0.7.0, Claude, under neozp D19 and epistemer's standing rule to take the default; asked for by zaynpay, whose groups are in `auth/accesspg`): `authguard.New` takes a `Permissions` interface, `Can` and `Check(ctx, id, p)`, in place of `*access.Access`, which satisfies it, so existing calls compile unchanged. `auth/accesspg`'s `Pooled` (auth A48) satisfies it too. A key is judged as `apikey.Key.Can` judges it (unrevoked, `Key.Grants(p)`, not a scoped permission, the owner holds it) through `Permissions.Check`; `authguard` requires `auth/apikey` v0.2.0. A typed nil `*access.Access` still panics. `handlers openapi` accepts a security scheme of `type: apiKey, in: header` beside HTTP bearer, since that is what `WithAPIKeys` reads; an API key in a query or a cookie, any other scheme, and an API key on an `x-auth: session` operation are errors. The old message `scheme "<s>" isn't http bearer` becomes `scheme "<s>" is neither http bearer nor an API key in a header`.
+- **A16** (2026-12-20, for the next authguard release, decided by epistemer on 2026-12-20: "Add the test"; numbered after handlers PR 42's A15): `authguard/authguardtest`, the test every `Permissions` store must pass. `Run(t, Store{…})` checks that sessions (`Can`) and keys' owners (`Check`) refuse alike: a permission not held, an owner who holds nothing, an undeclared handle (a copy of the declared `*access.Perm`), no caller, an unverified session; that a permission taken away (`Revoke`) is refused at once by the same store; and that a store that can't answer (`Unavailable`) returns an error that is no refusal. `Permissions` keeps both methods (the same decision): an app may answer the two from different places. What a key's own record decides (revoked, expired, scopes, a scoped permission, a window) stays the guard's and is not in the store test. Additive: nothing that compiles today changes.
