@@ -24,6 +24,7 @@ type routesDoc struct {
 	Source      string     `json:"source"`
 	Package     packageDoc `json:"package"`
 	Surface     string     `json:"surface"`
+	Callers     string     `json:"callers,omitempty"` // A17: json only
 	Prefix      string     `json:"prefix"`
 	Routes      []routeDoc `json:"routes"`
 	Permissions []permDoc  `json:"permissions"`

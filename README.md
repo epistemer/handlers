@@ -25,9 +25,10 @@ permissions.
 | Module | Package | What |
 |---|---|---|
 | `github.com/epistemer/handlers` | `handlers` | Runtime, `Table.Search`, and `genx.meta.yaml` generators (`routes`, `labels`, `permissions`) |
-| | `handlers/handlerstest` | Fake `Guard` and `AssertPublic` for tests |
+| | `handlers/handlerstest` | Fake `Guard`, `SessionGuard`/`KeyGuard` wrappers and `AssertPublic` for tests |
 | | `handlers/middleware` | Recovery for the app's own handlers, htmx-aware `Redirect`, `ErrorPage`, and a flash carried across a redirect |
-| `github.com/epistemer/handlers/authguard` | `authguard` | `Guard` over `auth` and `auth/access` |
+| `github.com/epistemer/handlers/authguard` | `authguard` | `SessionGuard` over `auth` and `auth/access`, for people who sign in |
+| `github.com/epistemer/handlers/keyguard` | `keyguard` | `KeyGuard` over `auth/apikey`, for programs that call with an API key; `keyguardtest` checks its permission store |
 | `github.com/epistemer/handlers/openapi` | `openapi` | Adapter for oapi-codegen's strict `std-http` server |
 | `github.com/epistemer/handlers/cmd` | `cmd/handlers` | CLI (`gen`, `openapi`, `vet`, `lsp`) |
 
@@ -204,6 +205,14 @@ apiroutes.Mount(apiMux, guard, spec, func(rt *openapi.Router) {
 })
 root.Handle(apiroutes.Prefix+"/", a.Load(auth.Bearer())(apiMux))
 ```
+
+A guard admits one kind of caller. Where the spec's operations list a
+bearer scheme, `Mount` asks for a `handlers.SessionGuard`, which
+`authguard.New` is. Where they list an API key in a header, it asks for a
+`handlers.KeyGuard`: mount that document on its own mux, without
+`a.Load`, behind `keyguard.New(keys, perms, "X-API-Key")`, where `perms`
+answers from the key owner's own record. A spec that lists both is an
+error: give each kind of caller its own document.
 
 See [examples/shop](examples/shop) for a complete application with admin pages,
 an OpenAPI server (`oapi-codegen`), `Table.Search`, localized error pages,

@@ -296,8 +296,9 @@ for level, msg := range fl.Messages(ctx) { /* toast(level, msg.T(ctx)) */ }
 ## Permissions and `authguard`
 
 ```go
-guard := authguard.New(a, ac) // github.com/epistemer/handlers/authguard
-// With API keys (v0.6.0, A13), on the JSON API: authguard.New(a, ac, authguard.WithAPIKeys(keys, "X-API-Key"))
+guard := authguard.New(a, ac) // github.com/epistemer/handlers/authguard: sessions only (v0.8.0, A17)
+// API keys have their own guard and their own document (v0.8.0, A17):
+// keyGuard := keyguard.New(keys, perms, "X-API-Key") // github.com/epistemer/handlers/keyguard
 adminMux := http.NewServeMux()
 adminroutes.Register(adminMux, adminH, guard, handlers.WithErrors(admin.ErrorPage))
 root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
@@ -338,18 +339,23 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
 - `authguard.New(a, ac)` panics if `a` or `ac` is nil, a typed nil included. `Prepare` fails if
   any `Permission` route's permission isn't an `*access.Perm` that
   `access.Permissions()` holds.
-- **`ac` is any `authguard.Permissions`** (`Can`, `Check`; authguard v0.7.0,
-  A14): `auth/access`'s `*Access`, or, when the groups live in PostgreSQL,
-  `auth/accesspg`'s `ac.Pooled()` (accesspg v0.2.0). API keys are judged
-  through the same store: the key's scopes grant the permission and its
-  owner holds it there.
+- **`ac` is any `authguard.Permissions`** (`Can`; authguard v0.7.0, A14;
+  `Check` dropped in v0.8.0, A17): `auth/access`'s `*Access`, or, when the
+  groups live in PostgreSQL, `auth/accesspg`'s `ac.Pooled()` (accesspg
+  v0.2.0). API keys are not judged here: they go through `keyguard` and the
+  key owner's own record.
 - **An API's keys in the spec** (cmd v0.7.0, A14): declare
   `apiKey: {type: apiKey, in: header, name: X-API-Key}` under
   `securitySchemes` and name it in `security`, on permission operations only.
   `handlers openapi` refuses an API key in a query or cookie, one on an
   `x-auth: session` operation or with `x-within`, a requirement naming two
   schemes together, a header named `Authorization`, `Cookie` or empty, and
-  two key header names.
+  two key header names. (v0.8.0, A17) It also refuses an operation that
+  lists a key and a bearer scheme, and a document whose operations don't
+  all list the same kind; the routes file says `callers: keys` or
+  `callers: sessions`, and `Mount` asks for a `handlers.KeyGuard` or a
+  `handlers.SessionGuard` to match, so a key document on `authguard` fails
+  to compile.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, and refuses `Public`. Refusals (`ErrNoSession` 401,
   `ErrNotVerified`/`ErrStale`/`ErrForbidden` 403) flow to the error writer.
@@ -493,15 +499,31 @@ link. ui's `ui/palette` does all of this for a command palette.
   older proof is `auth.ErrStale` (403) and `Admit` doesn't admit the route,
   so ui's actions hide it. The app's error page redirects `ErrStale` to its
   step-up as it does `ErrNoSession`. The window is the route's, not the
-  permission's. A key can't satisfy a window (`authguard.ErrNeedsPerson`).
-- **API keys** (v0.6.0, A13): `authguard.WithAPIKeys(keys, "X-API-Key")`,
-  `keys` an `auth/apikey` store. A request to a permission route of the
-  JSON surface with the header is judged as the key's (scope and the owner's
-  permission), 401 for a wrong or revoked key, 403 without scope, 429 after
-  ten wrong keys from one client (`authguard.KeyLimit`, `KeyClient` behind a
-  proxy), 503 when the store is down; the handler reads
-  `authguard.KeyFrom(r.Context())`. A key never reaches a session route or a
-  page. `handlerstest.Guard` has `ProofAge` and `ErrStale` to test a window.
+  permission's. A key can't satisfy a window: `keyguard` refuses such a
+  route when it is mounted, and `handlers openapi` refuses `x-within` with
+  an API key.
+- **One guard per kind of caller** (v0.8.0, A17, breaking): people sign in
+  and come in through `authguard`, a `handlers.SessionGuard`; programs call
+  with an API key and come in through `keyguard`, a `handlers.KeyGuard`.
+  Never one guard for both: a key must never reach permissions that people
+  hold through groups. `authguard` ignores an API key header (a key alone is
+  `ErrNoSession`); its `Permissions` is `Can` alone.
+- **API keys** (v0.8.0, A17): their own OpenAPI document whose operations
+  all list `type: apiKey, in: header` (a document that mixes bearer and key
+  is a `handlers openapi` error), so its generated `Mount` asks for a
+  `handlers.KeyGuard`. Mount it on its own mux with no `a.Load`, behind
+  `keyguard.New(keys, perms, "X-API-Key")`: `keys` an `auth/apikey` store,
+  `perms` a `keyguard.Permissions` whose `Check(ctx, owner, p)` answers from
+  the key owner's own record (a device's rights, a partner's grants), not
+  from staff groups. Run `keyguardtest.Run` on that store. A permission
+  route with no key is 401 (`keyguard.ErrNoKey`), a wrong or revoked key
+  401, no scope or no right 403, ten wrong keys a minute from one client 429
+  (`keyguard.Limit`, `keyguard.Client` behind a proxy), a store that is down
+  503 (`keyguard.ErrUnavailable`); the handler reads
+  `keyguard.KeyFrom(r.Context())`. `keyguard` refuses, at mount, a session
+  route, a page and a route with a window. In tests, wrap the fake as
+  `handlerstest.KeyGuard{Guard: g}` or `handlerstest.SessionGuard{Guard: g}`;
+  `handlerstest.Guard` has `ProofAge` and `ErrStale` to test a window.
 - **A second surface in one app** (Confab's speaker portal, findings F48):
   a second routes package (`-prefix /portal`, its own handler type and
   `genx.yaml` producer, its own `Register` on its own mux behind the same

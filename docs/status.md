@@ -3,6 +3,29 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-20 — A17: one guard per kind of caller
+
+- **Decided by epistemer** (2026-12-20, "I agree with option 1"): each kind
+  of caller has its own guard. zp kept its API and its dashboard apart;
+  zaynpay's rebuild plan had put API keys through the dashboard's guard and
+  its staff groups without asking (postmortem in zaynpay's R0 postmortem).
+- **Landed** (pull request, stacked on v0.8.0's A15): `handlers.SessionGuard`
+  and `handlers.KeyGuard`; `authguard` admits sessions only; the new
+  `keyguard` module admits API keys only, judged by the owner's own record;
+  `keyguardtest` in place of the draft A16 (pull request 49, closed);
+  `handlers openapi` refuses a document that mixes kinds, and the generated
+  `Mount` asks for the matching kind of guard, so the spec's security list
+  is enforced when the app builds (A14's open point, settled).
+- **Decided for you (defaults):** pages keep `handlers.Guard` (a page is
+  only ever a session's); a document of public operations only is
+  `sessions`; `keyguard` refuses `Authorization` and `Cookie` as its header
+  and answers a permission route with no key `ErrNoKey` (401); the
+  `handlerstest` wrappers take any guard.
+- **Release:** with A15 as v0.8.0: root `v0.8.0`, then `authguard/v0.8.0`,
+  `openapi/v0.8.0`, `cmd/v0.8.0` and `keyguard/v0.1.0`.
+- **Review:** waiting for the other model family (zaynpay's review list).
+- **Waiting on epistemer:** nothing.
+
 ## 2026-12-20 — A14 review fixes
 
 - **Review (Gemini 4 Neon (High), 44,736 tokens, on zaynpay's list):** no

@@ -5,16 +5,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/epistemer/auth"
 	"github.com/epistemer/auth/access"
-	"github.com/epistemer/auth/apikey"
 	"github.com/epistemer/handlers"
 	"github.com/epistemer/handlers/authguard"
 	"github.com/epistemer/i18n"
-	bolt "go.etcd.io/bbolt"
 )
 
 // held is a permission store that isn't auth/access's, as auth/accesspg's
@@ -45,35 +42,18 @@ func (r heldReq) Check(ctx context.Context, s *auth.Session) error {
 
 func (h held) Can(p *access.Perm) auth.Requirement { return heldReq{h, p} }
 
-// A14: the guard asks any Permissions, for a session and for a key's owner.
+// A14: the guard asks any Permissions for a session. (A17) An API key is
+// ignored: a key's request is judged by its session alone, so a key with
+// no session is refused as no session, and a key never reaches the store.
 func TestAnotherPermissionStore(t *testing.T) {
 	env := newTestEnv(t)
-	ctx := context.Background()
 	store := held{"u1": {permOrdersManage: true}}
-
-	kdb, err := bolt.Open(filepath.Join(t.TempDir(), "keys.db"), 0o600, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = kdb.Close() })
-	keys, err := apikey.New(kdb)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, saraKey, err := keys.CreateFor(ctx, "u1", "sara's", []*access.Perm{permOrdersManage})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, omarKey, err := keys.CreateFor(ctx, "u2", "omar's", []*access.Perm{permOrdersManage})
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	lbl := i18n.Key("test.store", "Route")
 	routes := []handlers.Route{
 		{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl},
 	}
-	g := authguard.New(env.kit.Auth, store, authguard.WithAPIKeys(keys, "X-API-Key"))
+	var g handlers.SessionGuard = authguard.New(env.kit.Auth, store)
 	mux := http.NewServeMux()
 	m := handlers.NewMount(mux, routes, g, handlers.WithErrors(handlers.WriteJSON))
 	m.Handle(0, func(w http.ResponseWriter, r *http.Request) error {
@@ -95,17 +75,17 @@ func TestAnotherPermissionStore(t *testing.T) {
 		handler.ServeHTTP(rec, req)
 		return rec.Code
 	}
-	if code := do(saraKey, nil); code != http.StatusOK {
-		t.Errorf("a key whose owner the store says holds it: %d", code)
-	}
-	if code := do(omarKey, nil); code != http.StatusForbidden {
-		t.Errorf("a key whose owner the store says doesn't: %d", code)
-	}
 	if code := do("", env.signIn("sara", true)); code != http.StatusOK {
 		t.Errorf("a verified session of a holder: %d", code)
 	}
 	if code := do("", env.signIn("omar", true)); code != http.StatusForbidden {
 		t.Errorf("a verified session of someone else: %d", code)
+	}
+	if code := do("ak_anything", nil); code != http.StatusUnauthorized {
+		t.Errorf("an API key with no session: %d, want 401 (no session)", code)
+	}
+	if code := do("ak_anything", env.signIn("omar", true)); code != http.StatusForbidden {
+		t.Errorf("an API key beside someone else's session: %d, want 403, judged by the session", code)
 	}
 }
 

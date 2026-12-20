@@ -1,5 +1,9 @@
 // Package authguard adapts github.com/epistemer/auth and
-// github.com/epistemer/auth/access to handlers.Guard.
+// github.com/epistemer/auth/access to handlers.Guard, for signed-in people:
+// staff on the dashboard, and anyone else an app signs in. It admits a
+// session and nothing else (A17). A program that calls with an API key comes
+// in through handlers/keyguard, a guard of its own, so a key never reaches
+// the permissions people hold through groups.
 package authguard
 
 import (
@@ -14,7 +18,6 @@ import (
 
 	"github.com/epistemer/auth"
 	"github.com/epistemer/auth/access"
-	"github.com/epistemer/auth/apikey"
 	"github.com/epistemer/handlers"
 )
 
@@ -22,22 +25,25 @@ type guard struct {
 	a  *auth.Auth
 	ac Permissions
 
-	keys *keyGuard // nil without WithAPIKeys
-
 	permsOnce sync.Once
 	perms     map[*access.Perm]bool // access.Permissions(), the declared ones
 }
 
-// Option configures New.
+// Option configures New. (A17) It has none since WithAPIKeys moved to
+// handlers/keyguard; the type stays so a later option needs no new
+// signature.
 type Option func(*guard)
 
+// Callers implements handlers.SessionGuard (A17).
+func (g *guard) Callers() handlers.Sessions { return handlers.Sessions{} }
+
 // Permissions is what the guard asks of the store that says who holds a
-// permission (A14): a requirement for a session, and a check of a user ID,
-// which an API key's owner is. auth/access's *Access is one; an app that
-// keeps its groups in PostgreSQL passes auth/accesspg's Pooled.
+// permission (A14): a requirement for a session. auth/access's *Access is
+// one; an app that keeps its groups in PostgreSQL passes auth/accesspg's
+// Pooled. (A17) An API key's owner is no longer asked here: keys go through
+// handlers/keyguard and its own Permissions.
 type Permissions interface {
 	Can(p *access.Perm) auth.Requirement
-	Check(ctx context.Context, id auth.UserID, p *access.Perm) error
 }
 
 var _ Permissions = (*access.Access)(nil)
@@ -55,7 +61,7 @@ func isNilKind(k reflect.Kind) bool {
 // permission. A route with a Within window (A11) also needs a proof made no
 // longer ago than the window (auth.Within): an older proof is auth.ErrStale.
 // It panics if a or ac is nil.
-func New(a *auth.Auth, ac Permissions, opts ...Option) handlers.Guard {
+func New(a *auth.Auth, ac Permissions, opts ...Option) handlers.SessionGuard {
 	if a == nil {
 		panic("authguard: nil auth")
 	}
@@ -141,9 +147,8 @@ func (g *guard) Prepare(rt handlers.Route) error {
 // own refusal error. Public routes fail closed with an error; unknown Auth
 // values panic per interface §12.2.
 //
-// With WithAPIKeys, a request to a permission route of the JSON surface that
-// carries the key header is judged as a key's (A13); a session route never
-// takes one.
+// (A17) An API key header is ignored: the request is judged by its session
+// alone.
 func (g *guard) Check(r *http.Request, rt handlers.Route) error {
 	switch rt.Auth {
 	case handlers.Public:
@@ -160,9 +165,6 @@ func (g *guard) Check(r *http.Request, rt handlers.Route) error {
 		}
 		if r == nil {
 			return errors.New("authguard: nil request")
-		}
-		if g.keys != nil && g.keys.applies(r, rt) {
-			return g.keys.check(r, rt, p, g.ac)
 		}
 		return g.a.Check(r.Context(), reqs(rt, g.ac.Can(p))...)
 	default:
@@ -192,11 +194,7 @@ func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 		sessOK    = make(map[time.Duration]bool)
 		permOK    = make(map[permMemo]bool)
 		loggedErr bool
-		keyAdmit  func(handlers.Route) bool
 	)
-	if g.keys != nil && r != nil {
-		keyAdmit = g.keys.admit(r, g.ac, g.perm)
-	}
 
 	checkErr := func(rt handlers.Route, err error) bool {
 		if err == nil {
@@ -226,9 +224,6 @@ func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 			}
 			return ok
 		case handlers.Permission:
-			if keyAdmit != nil && g.keys.applies(r, rt) {
-				return keyAdmit(rt)
-			}
 			if !hasSession {
 				return false
 			}
@@ -262,15 +257,4 @@ func isRefusal(err error) bool {
 		errors.Is(err, auth.ErrNotVerified) ||
 		errors.Is(err, auth.ErrStale) ||
 		errors.Is(err, auth.ErrForbidden)
-}
-
-// keyCtx carries the key a request was admitted with.
-type keyCtx struct{}
-
-// KeyFrom returns the API key a request was admitted with (A13): its owner
-// is the one the key acts for. False for a request admitted by a session, or
-// by none.
-func KeyFrom(ctx context.Context) (apikey.Key, bool) {
-	k, ok := ctx.Value(keyCtx{}).(apikey.Key)
-	return k, ok
 }
