@@ -110,8 +110,23 @@ func undeclared(rt handlers.Route) error {
 		}
 		return fmt.Errorf("authguard: route %q: permission %q isn't declared", rt.Key, p.Key())
 	default:
+		// A typed nil's Key may dereference it: report the type alone.
+		if v := reflect.ValueOf(p); v.Kind() == reflect.Pointer && v.IsNil() {
+			return fmt.Errorf("authguard: route %q: permission is a nil %T, not an *access.Perm", rt.Key, p)
+		}
 		return fmt.Errorf("authguard: route %q: permission %q is a %T, not an *access.Perm", rt.Key, p.Key(), p)
 	}
+}
+
+// mismatch is the error for a route whose Permission and Auth disagree: only
+// a Permission route carries a permission (A15), and Mount panics on the
+// rest. A guard reached without Mount (Table.Search's Admit) must refuse the
+// same routes, not read Auth alone.
+func mismatch(rt handlers.Route) error {
+	if (rt.Auth == handlers.Permission) != (rt.Permission != nil) {
+		return fmt.Errorf("authguard: route %q: auth %v with permission %v", rt.Key, rt.Auth, rt.Permission)
+	}
+	return nil
 }
 
 // reqs are the requirements a request must meet besides its permission:
@@ -127,6 +142,9 @@ func reqs(rt handlers.Route, rest ...auth.Requirement) []auth.Requirement {
 // access declares (A15).
 // Unknown Auth values panic per interface §12.2.
 func (g *guard) Prepare(rt handlers.Route) error {
+	if err := mismatch(rt); err != nil {
+		return err
+	}
 	if rt.Within < 0 || (rt.Within != 0 && rt.Auth == handlers.Public) {
 		return fmt.Errorf("authguard: route %q: invalid Within %v", rt.Key, rt.Within)
 	}
@@ -150,6 +168,9 @@ func (g *guard) Prepare(rt handlers.Route) error {
 // (A18) An API key header is ignored: the request is judged by its session
 // alone.
 func (g *guard) Check(r *http.Request, rt handlers.Route) error {
+	if err := mismatch(rt); err != nil && rt.Auth != handlers.Public {
+		return err
+	}
 	switch rt.Auth {
 	case handlers.Public:
 		return errors.New("authguard: Check called for public route")
@@ -208,6 +229,9 @@ func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 	}
 
 	return func(rt handlers.Route) bool {
+		if mismatch(rt) != nil {
+			return false
+		}
 		switch rt.Auth {
 		case handlers.Public:
 			return true

@@ -429,3 +429,65 @@ type permFunc func(context.Context, auth.UserID, *access.Perm) error
 func (f permFunc) Check(ctx context.Context, id auth.UserID, p *access.Perm) error {
 	return f(ctx, id, p)
 }
+
+// nilKey is a handlers.Perm whose Key dereferences its receiver.
+type nilKey struct{ key string }
+
+func (n *nilKey) Key() string { return n.key }
+
+// A route that Mount would stop at (a permission on a public route, or none
+// on a permission route) is refused by the guard too: Table.Search reaches
+// Admit without Mount. The same review finding as authguard's (A15 review).
+func TestGuardRefusesWhatMountPanicsOn(t *testing.T) {
+	ctx := context.Background()
+	keys, _ := newKeys(t)
+	store := &owners{held: map[auth.UserID]map[*access.Perm]bool{}}
+	store.set("agent-1", permOrdersManage, true)
+	_, secret, err := keys.CreateFor(ctx, "agent-1", "device", []*access.Perm{permOrdersManage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := keyguard.New(keys, store, "X-API-Key")
+	bad := []handlers.Route{
+		{Key: "b", Method: "GET", Prefix: "/x", Pattern: "/b", Surface: handlers.JSON, Auth: handlers.Public, Permission: permOrdersManage, Label: lbl},
+		{Key: "c", Method: "GET", Prefix: "/x", Pattern: "/c", Surface: handlers.JSON, Auth: handlers.Permission, Label: lbl},
+	}
+	req := httptest.NewRequest("GET", "https://shop.example/x/b", nil)
+	req.Header.Set("X-API-Key", secret)
+	admitted, err := g.Admit(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	none, _ := g.Admit(nil)
+	for _, rt := range bad {
+		if err := g.Prepare(rt); err == nil {
+			t.Errorf("Prepare took route %s", rt.Key)
+		}
+		if rt.Auth != handlers.Public {
+			if err := g.Check(req, rt); err == nil {
+				t.Errorf("Check admitted route %s", rt.Key)
+			}
+		}
+		if admitted(rt) {
+			t.Errorf("Admit admitted route %s", rt.Key)
+		}
+		if none(rt) {
+			t.Errorf("Admit(nil) admitted route %s", rt.Key)
+		}
+	}
+	// The same key still reaches a route that is right.
+	ok := handlers.Route{Key: "a", Method: "GET", Prefix: "/x", Pattern: "/a", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl}
+	if !admitted(ok) {
+		t.Error("Admit refused a route the key may use")
+	}
+}
+
+// A typed nil of another Perm type is refused, not dereferenced.
+func TestGuardRefusesATypedNilOfAnotherPermType(t *testing.T) {
+	keys, _ := newKeys(t)
+	g := keyguard.New(keys, &owners{}, "X-API-Key")
+	rt := handlers.Route{Key: "n", Method: "GET", Prefix: "/x", Pattern: "/n", Surface: handlers.JSON, Auth: handlers.Permission, Permission: (*nilKey)(nil), Label: lbl}
+	if err := g.Prepare(rt); err == nil {
+		t.Fatal("Prepare took a typed nil permission")
+	}
+}

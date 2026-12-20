@@ -175,8 +175,23 @@ func undeclared(rt handlers.Route) error {
 		}
 		return fmt.Errorf("keyguard: route %q: permission %q isn't declared", rt.Key, p.Key())
 	default:
+		// A typed nil's Key may dereference it: report the type alone.
+		if v := reflect.ValueOf(p); v.Kind() == reflect.Pointer && v.IsNil() {
+			return fmt.Errorf("keyguard: route %q: permission is a nil %T, not an *access.Perm", rt.Key, p)
+		}
 		return fmt.Errorf("keyguard: route %q: permission %q is a %T, not an *access.Perm", rt.Key, p.Key(), p)
 	}
+}
+
+// mismatch is the error for a route whose Permission and Auth disagree: only
+// a Permission route carries a permission (A15), and Mount panics on the
+// rest. A guard reached without Mount (Table.Search's Admit) must refuse the
+// same routes, as authguard does.
+func mismatch(rt handlers.Route) error {
+	if (rt.Auth == handlers.Permission) != (rt.Permission != nil) {
+		return fmt.Errorf("keyguard: route %q: auth %v with permission %v", rt.Key, rt.Auth, rt.Permission)
+	}
+	return nil
 }
 
 // Prepare accepts a public route and a permission route of the JSON surface
@@ -184,6 +199,12 @@ func undeclared(rt handlers.Route) error {
 // makes registration panic: a key never reaches it. Unknown Auth values
 // panic per interface §12.2.
 func (g *guard) Prepare(rt handlers.Route) error {
+	if rt.Auth == handlers.Session {
+		return fmt.Errorf("keyguard: route %q is a session route: an API key reaches only permission routes; serve sessions from a document of their own, behind authguard", rt.Key)
+	}
+	if err := mismatch(rt); err != nil && rt.Auth == handlers.Public {
+		return err
+	}
 	switch rt.Auth {
 	case handlers.Public:
 		if rt.Within != 0 {
@@ -256,7 +277,7 @@ func (g *guard) Check(r *http.Request, rt handlers.Route) error {
 // with.
 func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 	if r == nil {
-		return func(rt handlers.Route) bool { return rt.Auth == handlers.Public }, nil
+		return func(rt handlers.Route) bool { return rt.Auth == handlers.Public && mismatch(rt) == nil }, nil
 	}
 	ctx := r.Context()
 	surrogate := r.Clone(ctx)
@@ -267,6 +288,9 @@ func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 		ok   bool
 	)
 	return func(rt handlers.Route) bool {
+		if mismatch(rt) != nil {
+			return false
+		}
 		switch rt.Auth {
 		case handlers.Public:
 			return true
