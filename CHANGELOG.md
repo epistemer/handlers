@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.7.0] - 2026-12-20
+
+The root module has no change; `authguard`, `openapi` and `cmd` are released
+with it and require it.
+
 ### Changed
 - `authguard`: `New` takes a `Permissions` interface (`Can`, `Check`)
   instead of `*access.Access`, which still satisfies it, so an app can check
@@ -16,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   header`) as a security scheme beside HTTP bearer, the scheme `WithAPIKeys`
   reads; the refusal for other schemes says so, and an API key on an
   `x-auth: session` operation is an error (A14). For `cmd/v0.7.0`.
+
+### Fixed
+- `handlers openapi` refuses a requirement that names two schemes together,
+  an API key header named `Authorization` or `Cookie` or empty, two key
+  header names, and an API key on an operation with `x-within`. `authguard.New`
+  refuses a typed nil `Permissions` (the review of PR 44).
 
 ## [v0.6.0] - 2026-12-02
 
