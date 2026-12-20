@@ -718,3 +718,49 @@ func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
 		}
 	})
 }
+
+// A permission declared by Go code outside every routes package is named by
+// "from -": the routes file records it without a var or a text, and neither
+// gen nor vet looks for a routes package that declares it.
+func TestGenPermissionFromOutside(t *testing.T) {
+	bin := buildHandlers(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/ext\n\ngo 1.26.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "admin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := `package admin
+import "net/http"
+type H struct{}
+//h:key admin.list
+//h:method GET
+//h:path /list
+//h:desc List
+//h:perm orders.read from -
+func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
+`
+	if err := os.WriteFile(filepath.Join(dir, "admin", "h.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := runBin(t, bin, dir, "", "vet", "./admin"); code != 0 {
+		t.Fatalf("vet = (%d, %q, %q)", code, out, errOut)
+	}
+	if code, _, errOut := runBin(t, bin, dir, "", "gen", "-out", "adminroutes", "-prefix", "/admin", "./admin"); code != 0 {
+		t.Fatalf("gen = (%d, %q)", code, errOut)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "adminroutes", "zz_adminroutes.routes.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Permissions []map[string]any `json:"permissions"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Permissions) != 1 || doc.Permissions[0]["from"] != "-" || doc.Permissions[0]["var"] != nil || doc.Permissions[0]["text"] != nil {
+		t.Fatalf("permissions = %v, want one entry from \"-\" with no var or text", doc.Permissions)
+	}
+}

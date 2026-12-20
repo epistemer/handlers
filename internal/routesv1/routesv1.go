@@ -843,6 +843,8 @@ func checkPermission(
 			add(loc+".from", "must be a string")
 		} else if s == "" {
 			add(loc+".from", "must not be empty")
+		} else if s == "-" {
+			// declared by Go code outside the routes packages
 		} else if token.IsKeyword(s) {
 			add(loc+".from", fmt.Sprintf("%q is a Go keyword", s))
 		} else if !token.IsIdentifier(s) {

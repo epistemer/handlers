@@ -145,7 +145,7 @@ generators:
       def check_refs($docs):
         reduce (
           $docs[] as $doc
-          | ($doc.permissions[]? | select(.from != null and .from != "")) as $p
+          | ($doc.permissions[]? | select(.from != null and .from != "" and .from != "-")) as $p
           | {doc: $doc, p: $p}
         ) as $item (
           null;

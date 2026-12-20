@@ -133,6 +133,10 @@ func ParseWithin(s, prefix string) (time.Duration, string) {
 	return d, ""
 }
 
+// ExternalPerm is the "from" of a permission declared outside every routes
+// package.
+const ExternalPerm = "-"
+
 // PermValue holds the parsed parts of a perm or x-permission directive.
 type PermValue struct {
 	Key  string
@@ -145,6 +149,11 @@ type PermValue struct {
 //	<key>
 //	<key> <text>
 //	<key> from <package>
+//	<key> from -
+//
+// "from -" says the permission is declared by Go code outside every routes
+// package (a business package's own access.Permission); the routes name its
+// key and the guard refuses to start if nothing declares it.
 //
 // prefix is "h:perm" or "x-permission".
 // If invalid, it returns a non-empty diagnostic message.
@@ -168,6 +177,9 @@ func ParsePerm(s, prefix string) (PermValue, string) {
 		return PermValue{Key: key}, ""
 	}
 	if fields[1] == "from" {
+		if len(fields) == 3 && fields[2] == ExternalPerm {
+			return PermValue{Key: key, From: ExternalPerm}, ""
+		}
 		if len(fields) != 3 || !token.IsIdentifier(fields[2]) || token.IsKeyword(fields[2]) || fields[2] == "_" {
 			if prefix == "h:perm" {
 				return PermValue{}, fmt.Sprintf(`%s: write "h:perm %s from <package>", with nothing after`, prefix, key)

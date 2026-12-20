@@ -349,6 +349,26 @@ func TestPermissionsA7TakenCases(t *testing.T) {
 		}
 	})
 
+	// "from -": declared by Go code outside every routes package, so the
+	// generator declares nothing for it and looks for no routes package.
+	t.Run("declared_outside_produces_no_declaration", func(t *testing.T) {
+		tmp := t.TempDir()
+		pDecl := writeDoc(t, tmp, "internal/api", "apiroutes", "api.list", "other.perm", "", "verified")
+		pOut := writeDoc(t, tmp, "internal/admin", "adminroutes", "admin.list", "orders.read", "-", "verified")
+
+		files := genxtest.Render(t, ".", "permissions",
+			genxtest.Input{Path: pDecl},
+			genxtest.Input{Path: pOut})
+		if len(files) != 1 {
+			t.Fatalf("expected 1 file, got %v", mapKeys(files))
+		}
+		for name, body := range files {
+			if strings.Contains(string(body), "orders.read") {
+				t.Fatalf("%s declares the outside permission:\n%s", name, body)
+			}
+		}
+	})
+
 	t.Run("no_routes_package", func(t *testing.T) {
 		tmp := t.TempDir()
 		pTaken := writeDoc(t, tmp, "internal/admin", "adminroutes", "admin.list", "orders.read", "missingpkg", "verified")

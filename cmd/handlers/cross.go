@@ -323,6 +323,9 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 	}
 
 	for _, tp := range allTakenPerms {
+		if tp.fromPkg == directive.ExternalPerm {
+			continue // declared by Go code outside the routes packages
+		}
 		var targets []crossPackage
 		for _, cp := range allPackages {
 			if cp.name == tp.fromPkg {

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `//h:perm <key> from -` and `x-permission: <key> from -` (A17): the
+  permission is declared by Go code outside every routes package, so the
+  `permissions` generator declares nothing for it and a route can share a
+  permission a business package declares, instead of panicking at start with
+  `access: permission "<k>" declared twice`. The routes file records
+  `from: "-"` (schema: `permissions[].from` also accepts `-`).
+
 ## [v0.7.0] - 2026-12-20
 
 The root module has no change; `authguard`, `openapi` and `cmd` are released

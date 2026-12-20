@@ -402,6 +402,16 @@ func TestParsePerm(t *testing.T) {
 			errMsg: `h:perm: write "h:perm orders.manage from <package>", with nothing after`,
 		},
 		{
+			in:     "orders.manage from -",
+			prefix: "h:perm",
+			want:   directive.PermValue{Key: "orders.manage", From: "-"},
+		},
+		{
+			in:     "orders.manage from -",
+			prefix: "x-permission",
+			want:   directive.PermValue{Key: "orders.manage", From: "-"},
+		},
+		{
 			in:     "orders.manage from func",
 			prefix: "h:perm",
 			errMsg: `h:perm: write "h:perm orders.manage from <package>", with nothing after`,
