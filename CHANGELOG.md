@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] - v0.7.0
+## [Unreleased] - v0.8.0
 
 Decided by epistemer on 2026-12-16. The design is
 [ADR 0010](docs/adr/0010-typed-route-permissions.md).
@@ -30,14 +30,6 @@ Decided by epistemer on 2026-12-16. The design is
   `handlerstest.Perm(key)` makes a permission for tests without auth.
 - `authguard` checks the route's `*access.Perm` by identity and refuses, at
   registration, any other value or one `access` doesn't declare.
-- `authguard`: `New` takes a `Permissions` interface (`Can`, `Check`)
-  instead of `*access.Access`, which still satisfies it, so an app can check
-  permissions held in PostgreSQL through `auth/accesspg`'s `Pooled` (A14).
-  `authguard` requires `auth/apikey` v0.2.0. For `authguard/v0.7.0`.
-- `handlers openapi` accepts an API key in a header (`type: apiKey, in:
-  header`) as a security scheme beside HTTP bearer, the scheme `WithAPIKeys`
-  reads; the refusal for other schemes says so, and an API key on an
-  `x-auth: session` operation is an error (A14). For `cmd/v0.7.0`.
 
 ### Added
 - An imported permission is checked by `gen`, `vet` and the language server
@@ -54,6 +46,27 @@ Decided by epistemer on 2026-12-16. The design is
   (`CancelOrders from shop`), its orders page imports the API's
   (`PermOrdersRead from apiroutes`), and its order page has its own
   permission by default.
+
+## [v0.7.0] - 2026-12-20
+
+The root module has no change; `authguard`, `openapi` and `cmd` are released
+with it and require it.
+
+### Changed
+- `authguard`: `New` takes a `Permissions` interface (`Can`, `Check`)
+  instead of `*access.Access`, which still satisfies it, so an app can check
+  permissions held in PostgreSQL through `auth/accesspg`'s `Pooled` (A14).
+  `authguard` requires `auth/apikey` v0.2.0. For `authguard/v0.7.0`.
+- `handlers openapi` accepts an API key in a header (`type: apiKey, in:
+  header`) as a security scheme beside HTTP bearer, the scheme `WithAPIKeys`
+  reads; the refusal for other schemes says so, and an API key on an
+  `x-auth: session` operation is an error (A14). For `cmd/v0.7.0`.
+
+### Fixed
+- `handlers openapi` refuses a requirement that names two schemes together,
+  an API key header named `Authorization` or `Cookie` or empty, two key
+  header names, and an API key on an operation with `x-within`. `authguard.New`
+  refuses a typed nil `Permissions` (the review of PR 44).
 
 ## [v0.6.0] - 2026-12-02
 

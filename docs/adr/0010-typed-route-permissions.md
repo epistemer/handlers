@@ -66,13 +66,13 @@ the whole import path.
 - No permission is named across packages by a string: a missing or renamed
   one fails `gen`, `vet` and the build. A routes package whose Go isn't
   generated yet is checked from its committed routes file.
-- Breaking (v0.7.0): `routes/v1` permissions lose `from` and `alias`; a
+- Breaking (v0.8.0): `routes/v1` permissions lose `from` and `alias`; a
   route that imports carries `permissionGo`. Regenerating removes the old
   entries, and the baseline check doesn't count them as dropped grants.
 - A routes package imports the packages it imports permissions from, so
   `routes/v1` carries `package.path`, and routes packages that import from
   each other in a circle are an error (they would import each other).
-- `Route.Permission` changes type: v0.7.0. `handlerstest.Guard.Granted` is
+- `Route.Permission` changes type: v0.8.0. `handlerstest.Guard.Granted` is
   keyed by the value; `handlerstest.Perm(key)` makes one for tests.
 - `authguard` refuses a permission that isn't an `*access.Perm` that access
   declares, at registration.

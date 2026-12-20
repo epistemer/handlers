@@ -305,7 +305,7 @@ here needs to change for them.
 
 ### 6. A permission taken from another routes package (N9, N10)
 
-> **Superseded in v0.7.0** by [ADR 0010](0010-typed-route-permissions.md)
+> **Superseded in v0.8.0** by [ADR 0010](0010-typed-route-permissions.md)
 > (A15): a route imports a permission declared elsewhere by its Go
 > variable, `//h:perm <Name> from <package>`
 > (`//h:perm PermTalksReview from apiroutes`). The `<key> from <package>`

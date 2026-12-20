@@ -49,14 +49,14 @@ taken for you, what's next, and what's waiting on you.
 - **Release:** `authguard/v0.7.0` and `cmd/v0.7.0` once merged.
 - **Waiting on epistemer:** nothing.
 
-## 2026-12-16 — v0.7.0 (in review): one way to import a permission
+## 2026-12-16 — v0.8.0 (in review; was v0.7.0 until v0.7.0 shipped A14 alone on 2026-12-20): one way to import a permission
 
 - **Asked by you:** importing a permission has one form,
   `//h:perm <Name> from <package>`, where `<package>` is any Go package the
   handler's file imports (a routes package or business code) and `<Name>` its
   exported permission variable, so a missing one fails the build; drop the
   string-key `<key> from <package>` and the bare `<package>.<Name>` forms as a
-  breaking change in v0.7.0.
+  breaking change in v0.8.0.
 - **Landed** (same pull request): the parser, `gen`, `vet`, the language
   server, `openapi`, the `routes/v1` schema and rules, the routes and
   permissions generators, the docs, the skill and the extension notes, and
@@ -76,7 +76,7 @@ taken for you, what's next, and what's waiting on you.
 - **Next:** the cross-model review, then the tags.
 - **Waiting on you:** the review on your computer, then the tags.
 
-## 2026-12-16 — v0.7.0 (in review): the route table carries the permission
+## 2026-12-16 — v0.8.0 (in review): the route table carries the permission
 
 - **Asked by you:** handlers that each get their own typed permission by
   default, with directives only to share one, opt out, or import one already
@@ -95,7 +95,7 @@ taken for you, what's next, and what's waiting on you.
   `unverified` (the declaration sets the level); key sharing and `from` stay;
   routes packages that take from each other in a circle are an error;
   `handlerstest.Perm` returns a fresh value per call.
-- **Next:** a cross-model review; then v0.7.0 and the nested modules'
+- **Next:** a cross-model review; then v0.8.0 and the nested modules'
   requires (T1.3).
 - **Waiting on you:** the review on your computer, then the tags.
 

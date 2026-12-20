@@ -247,7 +247,7 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 	}
 }
 
-// The forms v0.7.0 retired fail vet with the form to write instead.
+// The forms v0.8.0 retired fail vet with the form to write instead.
 func TestVetRetiredPermForms(t *testing.T) {
 	bin := buildHandlers(t)
 	for _, tc := range []struct{ perm, want string }{
