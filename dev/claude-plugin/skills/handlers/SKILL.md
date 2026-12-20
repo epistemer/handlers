@@ -335,7 +335,7 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   `shop.CancelOrders`), so grants, checks and routes meet at one Go value.
   Compare it with `==`, never by key. Routes packages that import
   permissions from each other in a circle are an error.
-- `authguard.New(a, ac)` panics if `a` or `ac` is nil. `Prepare` fails if
+- `authguard.New(a, ac)` panics if `a` or `ac` is nil, a typed nil included. `Prepare` fails if
   any `Permission` route's permission isn't an `*access.Perm` that
   `access.Permissions()` holds.
 - **`ac` is any `authguard.Permissions`** (`Can`, `Check`; authguard v0.7.0,
@@ -346,8 +346,10 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
 - **An API's keys in the spec** (cmd v0.7.0, A14): declare
   `apiKey: {type: apiKey, in: header, name: X-API-Key}` under
   `securitySchemes` and name it in `security`, on permission operations only.
-  `handlers openapi` refuses an API key in a query or cookie, and one on an
-  `x-auth: session` operation.
+  `handlers openapi` refuses an API key in a query or cookie, one on an
+  `x-auth: session` operation or with `x-within`, a requirement naming two
+  schemes together, a header named `Authorization`, `Cookie` or empty, and
+  two key header names.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, and refuses `Public`. Refusals (`ErrNoSession` 401,
   `ErrNotVerified`/`ErrStale`/`ErrForbidden` 403) flow to the error writer.
