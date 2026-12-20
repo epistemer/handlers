@@ -1028,7 +1028,7 @@ type H struct{}
 //h:key orders.list
 //h:method GET
 //h:path /orders
-//h:perm orders.manage from adminroutes
+//h:perm orders.manage
 //h:desc Orders
 func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
 `
@@ -1038,14 +1038,14 @@ func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
 type contextProbe struct {
 	mu     sync.Mutex
 	calls  int
-	answer string
+	answer map[string]int
 }
 
-func (p *contextProbe) get(string) (string, map[string]int) {
+func (p *contextProbe) get(string) map[string]int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.calls++
-	return p.answer, nil
+	return p.answer
 }
 
 func (p *contextProbe) count() int {
@@ -1054,22 +1054,22 @@ func (p *contextProbe) count() int {
 	return p.calls
 }
 
-// The language server runs the directive pass with the context vet has: the
-// routes package's name (so a route can't take a permission from its own
-// package), read when a file is opened or saved, and not on each change.
+// The language server runs the directive pass with the context vet has: how
+// many routes of other packages import each of the package's permissions (so
+// a shared key another package imports isn't "used by this route only"),
+// read when a file is opened or saved, and not on each change.
 func TestVetContextOnOpenAndSave(t *testing.T) {
 	filePath := filepath.Join(t.TempDir(), "handlers.go")
 	uri := pathToURI(filePath)
-	probe := &contextProbe{answer: "ordersroutes"}
+	probe := &contextProbe{answer: map[string]int{"PermOrdersManage": 1}}
 	c := startTestServerWith(t, func(s *Server) {
 		s.vetContext = probe.get
 		s.typePass = func(context.Context, string, *directive.Package) ([]directive.Diagnostic, error) { return nil, nil }
 	})
 	_ = c.initialize([]string{"utf-8"})
-	const own = "is this routes package"
+	const single = "is used by this route only"
 
-	// The package's routes package is ordersroutes: taking from adminroutes
-	// is fine.
+	// Another package imports PermOrdersManage: no warning.
 	c.notify("textDocument/didOpen", DidOpenTextDocumentParams{
 		TextDocument: TextDocumentItem{URI: uri, LanguageID: "go", Version: 1, Text: contextSrc},
 	})
@@ -1080,51 +1080,34 @@ func TestVetContextOnOpenAndSave(t *testing.T) {
 		t.Fatalf("context read %d times on open, want 1", got)
 	}
 
-	// Changes reuse the cached context: no reads, so typing costs no walk.
-	taking := strings.Replace(contextSrc, "from adminroutes", "from ordersroutes", 1)
+	// The other package stops importing it; changes reuse the cached
+	// context: no reads, so typing costs no walk, and no warning yet.
+	probe.mu.Lock()
+	probe.answer = nil
+	probe.mu.Unlock()
+	edited := strings.Replace(contextSrc, "//h:desc Orders", "//h:desc All orders", 1)
 	c.notify("textDocument/didChange", DidChangeTextDocumentParams{
 		TextDocument:   VersionedTextDocumentIdentifier{URI: uri, Version: 2},
-		ContentChanges: []TextDocumentContentChangeEvent{{Text: taking}},
+		ContentChanges: []TextDocumentContentChangeEvent{{Text: edited}},
 	})
 	pub := c.readDiagnosticsFor(uri)
-	if len(pub.Diagnostics) != 1 || !strings.Contains(pub.Diagnostics[0].Message, own) {
-		t.Fatalf("didChange diagnostics = %+v, want %q", pub.Diagnostics, own)
+	if len(pub.Diagnostics) != 0 {
+		t.Fatalf("didChange diagnostics = %+v, want none", pub.Diagnostics)
 	}
 	if got := probe.count(); got != 1 {
 		t.Fatalf("context read %d times after a change, want still 1", got)
 	}
 
-	// A save reads it again: gen has written a routes file meanwhile, say,
-	// naming the package differently, and the warning goes.
-	probe.mu.Lock()
-	probe.answer = "otherroutes"
-	probe.mu.Unlock()
+	// A save reads it again, and the warning comes.
 	c.notify("textDocument/didSave", DidSaveTextDocumentParams{
 		TextDocument: TextDocumentIdentifier{URI: uri},
 	})
 	pub = c.readDiagnosticsFor(uri)
-	if len(pub.Diagnostics) != 0 {
-		t.Fatalf("didSave diagnostics = %+v, want none after the context changed", pub.Diagnostics)
+	if len(pub.Diagnostics) != 1 || !strings.Contains(pub.Diagnostics[0].Message, single) {
+		t.Fatalf("didSave diagnostics = %+v, want %q", pub.Diagnostics, single)
 	}
 	if got := probe.count(); got != 2 {
 		t.Fatalf("context read %d times after a save, want 2", got)
-	}
-}
-
-// Without a committed routes file, vet takes the routes package to be
-// <package>routes (A8): the server does the same.
-func TestVetContextDefaultsRoutesPackage(t *testing.T) {
-	filePath := filepath.Join(t.TempDir(), "handlers.go")
-	uri := pathToURI(filePath)
-	probe := &contextProbe{} // no committed routes file: ""
-	c := startTestServerWith(t, func(s *Server) { s.vetContext = probe.get })
-	_ = c.initialize([]string{"utf-8"})
-	c.notify("textDocument/didOpen", DidOpenTextDocumentParams{
-		TextDocument: TextDocumentItem{URI: uri, LanguageID: "go", Version: 1, Text: contextSrc},
-	})
-	pub := c.readDiagnosticsFor(uri)
-	if len(pub.Diagnostics) != 1 || !strings.Contains(pub.Diagnostics[0].Message, "is this routes package") {
-		t.Fatalf("diagnostics = %+v, want h:perm from the package's own adminroutes", pub.Diagnostics)
 	}
 }
 
@@ -1135,7 +1118,7 @@ func TestVetContextOnlyForHandlerPackages(t *testing.T) {
 	dir := t.TempDir()
 	plain := pathToURI(filepath.Join(dir, "plain", "plain.go"))
 	handlers := pathToURI(filepath.Join(dir, "handlers.go"))
-	probe := &contextProbe{answer: "ordersroutes"}
+	probe := &contextProbe{answer: map[string]int{"PermOrdersManage": 1}}
 	c := startTestServerWith(t, func(s *Server) {
 		s.vetContext = probe.get
 		s.typePass = func(context.Context, string, *directive.Package) ([]directive.Diagnostic, error) { return nil, nil }

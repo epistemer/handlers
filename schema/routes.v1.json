@@ -14,7 +14,8 @@
       "required": ["name", "dir"],
       "properties": {
         "name": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
-        "dir": {"type": "string", "minLength": 1}
+        "dir": {"type": "string", "minLength": 1},
+        "path": {"type": "string", "minLength": 1}
       }
     },
     "surface": {"type": "string", "enum": ["html", "json"]},
@@ -33,6 +34,15 @@
           "text": {"type": "string", "minLength": 1},
           "auth": {"type": "string", "enum": ["public", "session", "permission"]},
           "permission": {"type": "string"},
+          "permissionGo": {
+            "type": "object",
+            "required": ["import", "alias", "name"],
+            "properties": {
+              "import": {"type": "string", "minLength": 1},
+              "alias": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+              "name": {"type": "string", "pattern": "^[A-Z][A-Za-z0-9_]*$"}
+            }
+          },
           "view": {"type": "boolean"},
           "search": {"type": "boolean"},
           "entity": {"type": "string"},
@@ -65,17 +75,14 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["key", "level"],
+        "required": ["key", "var", "text", "level"],
         "properties": {
           "key": {"type": "string", "pattern": "^[a-z0-9][A-Za-z0-9_]*(\\.[a-z0-9][A-Za-z0-9_]*)*$"},
-          "from": {"type": "string", "pattern": "^(-|[A-Za-z_][A-Za-z0-9_]*)$"},
           "var": {"type": "string", "pattern": "^Perm[A-Za-z0-9_]+$"},
           "text": {"type": "string", "minLength": 1},
           "level": {"type": "string", "enum": ["verified", "unverified"]}
         },
-        "if": {"required": ["from"]},
-        "then": {"not": {"anyOf": [{"required": ["var"]}, {"required": ["text"]}]}},
-        "else": {"required": ["var", "text"]}
+        "not": {"anyOf": [{"required": ["from"]}, {"required": ["alias"]}]}
       }
     }
   }

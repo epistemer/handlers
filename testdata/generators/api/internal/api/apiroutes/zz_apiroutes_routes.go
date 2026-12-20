@@ -35,7 +35,7 @@ var Routes = []handlers.Route{
 		Pattern:    "/products/{id}",
 		Surface:    handlers.JSON,
 		Auth:       handlers.Permission,
-		Permission: "products.read",
+		Permission: PermProductsRead,
 		Label:      L10nProductsGet,
 		View:       false,
 		Searchable: false,

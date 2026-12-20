@@ -132,26 +132,24 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 		}
 	}
 
+	// A15: a route imports a permission by its Go variable. When the
+	// variable is another routes package's, that package must declare it.
 	type crossPackage struct {
-		name     string
-		dir      string
-		sourceID int
-		decls    map[string]string // permKey -> level ("verified" or "unverified")
+		dir  string
+		path string          // import path; "" when unknown
+		vars map[string]bool // declared permission variables
 	}
-	type crossTakenPerm struct {
-		sourceID  int
-		permKey   string
-		fromPkg   string
-		takingDir string
-		routeKey  string
-		level     string // "verified" or "unverified"
-		pos       token.Position
+	type crossImport struct {
+		name, from string // as the route wrote them: Name from <package>
+		importPath string
+		takingDir  string
+		pos        token.Position
 	}
 
 	var allRoutes []crossRoute
 	var allPerms []crossPerm
 	var allPackages []crossPackage
-	var allTakenPerms []crossTakenPerm
+	var allImports []crossImport
 	sourceID := 0
 
 	for fi, f := range files {
@@ -164,11 +162,7 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 		if pkgDir == "" {
 			pkgDir = filepath.ToSlash(filepath.Dir(f.relPath))
 		}
-		pkgName := f.doc.Package.Name
-		if pkgName == "" {
-			pkgName = filepath.Base(pkgDir)
-		}
-		decls := make(map[string]string)
+		vars := make(map[string]bool)
 		for _, r := range f.doc.Routes {
 			allRoutes = append(allRoutes, crossRoute{
 				sourceID:       sourceID,
@@ -179,47 +173,26 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 				refFile:        f.relPath,
 				refLine:        1,
 			})
+			if r.PermissionGo != nil {
+				allImports = append(allImports, crossImport{
+					name:       r.PermissionGo.Name,
+					from:       r.PermissionGo.Alias,
+					importPath: r.PermissionGo.Import,
+					takingDir:  pkgDir,
+					pos:        pos,
+				})
+			}
 		}
-		seenTakenInFile := make(map[string]bool)
 		for _, p := range f.doc.Permissions {
-			lvl := p.Level
-			if lvl == "" {
-				lvl = "verified"
-			}
-			if p.From == "" {
-				decls[p.Key] = lvl
-				allPerms = append(allPerms, crossPerm{
-					sourceID: sourceID,
-					key:      p.Key,
-					pkgDir:   pkgDir,
-					pos:      pos,
-				})
-			} else if !seenTakenInFile[p.Key] {
-				seenTakenInFile[p.Key] = true
-				rk := p.Key
-				for _, r := range f.doc.Routes {
-					if r.Permission == p.Key && r.Key != "" {
-						rk = r.Key
-						break
-					}
-				}
-				allTakenPerms = append(allTakenPerms, crossTakenPerm{
-					sourceID:  sourceID,
-					permKey:   p.Key,
-					fromPkg:   p.From,
-					takingDir: pkgDir,
-					routeKey:  rk,
-					level:     lvl,
-					pos:       pos,
-				})
-			}
+			vars[p.Var] = true
+			allPerms = append(allPerms, crossPerm{
+				sourceID: sourceID,
+				key:      p.Key,
+				pkgDir:   pkgDir,
+				pos:      pos,
+			})
 		}
-		allPackages = append(allPackages, crossPackage{
-			name:     pkgName,
-			dir:      pkgDir,
-			sourceID: sourceID,
-			decls:    decls,
-		})
+		allPackages = append(allPackages, crossPackage{dir: pkgDir, path: f.doc.Package.Path, vars: vars})
 	}
 
 	for _, vp := range vetted {
@@ -227,9 +200,8 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 		if vp.pkg == nil || (vp.routesFile == "" && len(vp.pkg.Routes) == 0) {
 			continue
 		}
-		decls := make(map[string]string)
+		vars := make(map[string]bool)
 		seenPermInPkg := make(map[string]bool)
-		seenTakenInPkg := make(map[string]bool)
 		for _, r := range vp.pkg.Routes {
 			if r.Key != "" {
 				refFile := r.Pos.Filename
@@ -246,49 +218,44 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 					refLine:        r.Pos.Line,
 				})
 			}
-			if r.Auth == "" || r.Auth == "unverified" {
-				pk := r.Perm
-				if pk == "" {
-					pk = r.Key
-				}
-				lvl := "verified"
-				if r.Auth == "unverified" {
-					lvl = "unverified"
-				}
-				if r.PermFrom == "" {
-					if pk != "" {
-						decls[pk] = lvl
+			if r.Auth != "" && r.Auth != "unverified" {
+				continue
+			}
+			if r.PermName != "" {
+				if r.PermImport != "" {
+					pos := r.PermPos
+					if pos.Filename == "" {
+						pos = r.Pos
 					}
-					if pk != "" && !seenPermInPkg[pk] {
-						seenPermInPkg[pk] = true
-						allPerms = append(allPerms, crossPerm{
-							sourceID: sourceID,
-							key:      pk,
-							pkgDir:   vp.pkgDir,
-							pos:      r.Pos,
-						})
-					}
-				} else {
-					if pk != "" && !seenTakenInPkg[pk] {
-						seenTakenInPkg[pk] = true
-						allTakenPerms = append(allTakenPerms, crossTakenPerm{
-							sourceID:  sourceID,
-							permKey:   pk,
-							fromPkg:   r.PermFrom,
-							takingDir: vp.pkgDir,
-							routeKey:  r.Key,
-							level:     lvl,
-							pos:       r.Pos,
-						})
-					}
+					allImports = append(allImports, crossImport{
+						name:       r.PermName,
+						from:       r.PermFrom,
+						importPath: r.PermImport,
+						takingDir:  vp.pkgDir,
+						pos:        pos,
+					})
 				}
+				continue
+			}
+			pk := r.Perm
+			if pk == "" {
+				pk = r.Key
+			}
+			if pk != "" && !seenPermInPkg[pk] {
+				seenPermInPkg[pk] = true
+				vars[permGoName(pk)] = true
+				allPerms = append(allPerms, crossPerm{
+					sourceID: sourceID,
+					key:      pk,
+					pkgDir:   vp.pkgDir,
+					pos:      r.Pos,
+				})
 			}
 		}
 		allPackages = append(allPackages, crossPackage{
-			name:     vp.pkgName,
-			dir:      vp.pkgDir,
-			sourceID: sourceID,
-			decls:    decls,
+			dir:  vp.pkgDir,
+			path: directive.ImportPath(filepath.Join(modRoot, filepath.FromSlash(vp.pkgDir))),
+			vars: vars,
 		})
 	}
 
@@ -314,7 +281,7 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 				diags = append(diags, directive.Diagnostic{
 					Pos:      p.pos,
 					Severity: directive.Error,
-					Message:  fmt.Sprintf("permission %q is in %s and %s; declare it in one and take it from there with \"from <package>\"", p.key, first.pkgDir, p.pkgDir),
+					Message:  fmt.Sprintf("permission %q is in %s and %s; declare it in one and import it from there with \"h:perm %s from <package>\"", p.key, first.pkgDir, p.pkgDir, permGoName(p.key)),
 				})
 			}
 		} else {
@@ -322,66 +289,19 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 		}
 	}
 
-	for _, tp := range allTakenPerms {
-		if tp.fromPkg == directive.ExternalPerm {
-			// Declared by Go code outside the routes packages: a routes
-			// package declaring the key too would make two declarations.
-			if first, ok := seenPerms[tp.permKey]; ok {
-				diags = append(diags, directive.Diagnostic{
-					Pos:      tp.pos,
-					Severity: directive.Error,
-					Message:  fmt.Sprintf("permission %q in %s is taken from outside with \"from -\", and %s declares it; take it from there with \"from <package>\"", tp.permKey, tp.takingDir, first.pkgDir),
-				})
-			}
-			continue
-		}
-		var targets []crossPackage
+	for _, im := range allImports {
 		for _, cp := range allPackages {
-			if cp.name == tp.fromPkg {
-				targets = append(targets, cp)
+			if cp.path == "" || cp.path != im.importPath {
+				continue
 			}
-		}
-		if len(targets) > 1 {
-			sort.Slice(targets, func(i, j int) bool {
-				return targets[i].dir < targets[j].dir
-			})
-			diags = append(diags, directive.Diagnostic{
-				Pos:      tp.pos,
-				Severity: directive.Error,
-				Message:  fmt.Sprintf("permission %q in %s: two routes packages are named %s, in %s and %s", tp.permKey, tp.takingDir, tp.fromPkg, targets[0].dir, targets[1].dir),
-			})
-		} else if len(targets) == 0 {
-			diags = append(diags, directive.Diagnostic{
-				Pos:      tp.pos,
-				Severity: directive.Error,
-				Message:  fmt.Sprintf("permission %q in %s: no routes package %s", tp.permKey, tp.takingDir, tp.fromPkg),
-			})
-		} else {
-			target := targets[0]
-			declLevel, ok := target.decls[tp.permKey]
-			if !ok {
+			if !cp.vars[im.name] {
 				diags = append(diags, directive.Diagnostic{
-					Pos:      tp.pos,
+					Pos:      im.pos,
 					Severity: directive.Error,
-					Message:  fmt.Sprintf("permission %q in %s: %s doesn't declare it", tp.permKey, tp.takingDir, tp.fromPkg),
+					Message:  fmt.Sprintf("h:perm %s from %s in %s: %s declares no permission %s", im.name, im.from, im.takingDir, cp.dir, im.name),
 				})
-			} else {
-				declUnv := (declLevel == "unverified")
-				takenUnv := (tp.level == "unverified")
-				if takenUnv && !declUnv {
-					diags = append(diags, directive.Diagnostic{
-						Pos:      tp.pos,
-						Severity: directive.Error,
-						Message:  fmt.Sprintf("permission %q in %s: %s is unverified and the declaration in %s isn't", tp.permKey, tp.takingDir, tp.routeKey, tp.fromPkg),
-					})
-				} else if !takenUnv && declUnv {
-					diags = append(diags, directive.Diagnostic{
-						Pos:      tp.pos,
-						Severity: directive.Error,
-						Message:  fmt.Sprintf("permission %q in %s: %s isn't unverified and the declaration in %s is", tp.permKey, tp.takingDir, tp.routeKey, tp.fromPkg),
-					})
-				}
 			}
+			break
 		}
 	}
 
@@ -448,13 +368,12 @@ func muxConflicts(a, b string) bool {
 	return !tryServeMux(m, b)
 }
 
-// countCommittedTakingRoutes counts, per permission key, the routes of the
-// module's other committed routes files that take it from the routes package
-// fromPkg, or from any package when fromPkg is "": before a package's first
-// gen, vet doesn't know the name gen will give it.
-func countCommittedTakingRoutes(modRoot, skipSource, skipOutRel, fromPkg string) map[string]int {
+// countCommittedTakingRoutes counts, per permission variable, the routes of
+// the module's other committed routes files that import it from the routes
+// package at importPath (A15).
+func countCommittedTakingRoutes(modRoot, skipSource, skipOutRel, importPath string) map[string]int {
 	counts := make(map[string]int)
-	if modRoot == "" {
+	if modRoot == "" || importPath == "" {
 		return counts
 	}
 	_ = filepath.WalkDir(modRoot, func(path string, d fs.DirEntry, err error) error {
@@ -480,15 +399,9 @@ func countCommittedTakingRoutes(modRoot, skipSource, skipOutRel, fromPkg string)
 			if doc.Source == skipSource || (skipOutRel != "" && doc.Package.Dir == skipOutRel) {
 				return nil
 			}
-			takenPerms := make(map[string]bool)
-			for _, perm := range doc.Permissions {
-				if perm.From != "" && perm.From != directive.ExternalPerm && (fromPkg == "" || perm.From == fromPkg) {
-					takenPerms[perm.Key] = true
-				}
-			}
 			for _, r := range doc.Routes {
-				if r.Auth == "permission" && takenPerms[r.Permission] {
-					counts[r.Permission]++
+				if r.PermissionGo != nil && r.PermissionGo.Import == importPath {
+					counts[r.PermissionGo.Name]++
 				}
 			}
 		}

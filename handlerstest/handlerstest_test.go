@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -64,14 +65,14 @@ func TestGuardErrorsAndStatuses(t *testing.T) {
 func TestGuardPrepareCheckAdmit(t *testing.T) {
 	pub := handlers.Route{Key: "home", Auth: handlers.Public}
 	sess := handlers.Route{Key: "orders.list", Auth: handlers.Session}
-	perm := handlers.Route{Key: "orders.detail", Auth: handlers.Permission, Permission: "orders.manage"}
-	otherPerm := handlers.Route{Key: "users.edit", Auth: handlers.Permission, Permission: "users.manage"}
+	perm := handlers.Route{Key: "orders.detail", Auth: handlers.Permission, Permission: permOf("orders.manage")}
+	otherPerm := handlers.Route{Key: "users.edit", Auth: handlers.Permission, Permission: permOf("users.manage")}
 	bad := handlers.Route{Key: "bad", Auth: handlers.Auth(99)}
 
 	req := httptest.NewRequest("GET", "/", nil)
 
 	t.Run("no session", func(t *testing.T) {
-		g := handlerstest.Guard{Granted: map[string]bool{"orders.manage": true}}
+		g := handlerstest.Guard{Granted: map[handlers.Perm]bool{permOf("orders.manage"): true}}
 		for _, rt := range []handlers.Route{pub, sess, perm} {
 			if err := g.Prepare(rt); err != nil {
 				t.Errorf("Prepare(%s) = %v", rt.Key, err)
@@ -99,7 +100,7 @@ func TestGuardPrepareCheckAdmit(t *testing.T) {
 	t.Run("session with partial permissions", func(t *testing.T) {
 		g := handlerstest.Guard{
 			Session: true,
-			Granted: map[string]bool{"orders.manage": true},
+			Granted: map[handlers.Perm]bool{permOf("orders.manage"): true},
 		}
 		if err := g.Check(req, sess); err != nil {
 			t.Errorf("Check(sess) = %v", err)
@@ -137,7 +138,7 @@ func TestAssertPublic(t *testing.T) {
 		{Key: "home", Auth: handlers.Public},
 		{Key: "orders.list", Auth: handlers.Session},
 		{Key: "health", Auth: handlers.Public},
-		{Key: "orders.edit", Auth: handlers.Permission, Permission: "orders.manage"},
+		{Key: "orders.edit", Auth: handlers.Permission, Permission: permOf("orders.manage")},
 	}
 
 	t.Run("exact match in any order", func(t *testing.T) {
@@ -178,9 +179,9 @@ func TestAssertPublic(t *testing.T) {
 // A11: a route with a Within window refuses a proof older than it, as
 // authguard does with auth.handlerstest.ErrStale.
 func TestGuardWithin(t *testing.T) {
-	rt := handlers.Route{Key: "danger", Auth: handlers.Permission, Permission: "danger", Within: 5 * time.Minute}
-	plain := handlers.Route{Key: "plain", Auth: handlers.Permission, Permission: "danger"}
-	g := handlerstest.Guard{Session: true, Granted: map[string]bool{"danger": true}, ProofAge: time.Minute}
+	rt := handlers.Route{Key: "danger", Auth: handlers.Permission, Permission: permOf("danger"), Within: 5 * time.Minute}
+	plain := handlers.Route{Key: "plain", Auth: handlers.Permission, Permission: permOf("danger")}
+	g := handlerstest.Guard{Session: true, Granted: map[handlers.Perm]bool{permOf("danger"): true}, ProofAge: time.Minute}
 	if err := g.Check(nil, rt); err != nil {
 		t.Fatalf("a fresh proof: %v", err)
 	}
@@ -219,4 +220,22 @@ func TestGuardPrepareRefusesAnInvalidWithin(t *testing.T) {
 	if err := g.Prepare(handlers.Route{Key: "k", Auth: handlers.Session, Within: time.Minute}); err != nil {
 		t.Errorf("a valid window: %v", err)
 	}
+}
+
+// perms holds one permission per key, so a route table and Granted written
+// by hand share the value (A15).
+var (
+	permsMu sync.Mutex
+	perms   = map[string]handlers.Perm{}
+)
+
+func permOf(key string) handlers.Perm {
+	permsMu.Lock()
+	defer permsMu.Unlock()
+	p, ok := perms[key]
+	if !ok {
+		p = handlerstest.Perm(key)
+		perms[key] = p
+	}
+	return p
 }

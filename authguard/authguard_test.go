@@ -144,10 +144,10 @@ func testRoutes() []handlers.Route {
 	return []handlers.Route{
 		{Key: "home", Method: "GET", Prefix: "/admin", Pattern: "/", Surface: handlers.JSON, Auth: handlers.Public, Label: lbl},
 		{Key: "profile", Method: "GET", Prefix: "/admin", Pattern: "/profile", Surface: handlers.JSON, Auth: handlers.Session, Label: lbl},
-		{Key: "orders.list", Method: "GET", Prefix: "/admin", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Label: lbl},
-		{Key: "orders.cancel", Method: "POST", Prefix: "/admin", Pattern: "/orders/cancel", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Label: lbl},
-		{Key: "orders.cancel_perm", Method: "POST", Prefix: "/admin", Pattern: "/orders/cancel2", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.cancel", Label: lbl},
-		{Key: "reports.view", Method: "GET", Prefix: "/admin", Pattern: "/reports", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "reports.view", Label: lbl},
+		{Key: "orders.list", Method: "GET", Prefix: "/admin", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl},
+		{Key: "orders.cancel", Method: "POST", Prefix: "/admin", Pattern: "/orders/cancel", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl},
+		{Key: "orders.cancel_perm", Method: "POST", Prefix: "/admin", Pattern: "/orders/cancel2", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersCancel, Label: lbl},
+		{Key: "reports.view", Method: "GET", Prefix: "/admin", Pattern: "/reports", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permReportsView, Label: lbl},
 	}
 }
 
@@ -156,6 +156,11 @@ func TestNewPanicsOnNil(t *testing.T) {
 	assertPanics(t, "nil auth", func() { authguard.New(nil, env.ac) })
 	assertPanics(t, "nil access", func() { authguard.New(env.kit.Auth, nil) })
 }
+
+// notAccess is a handlers.Perm that isn't an *access.Perm.
+type notAccess string
+
+func (n notAccess) Key() string { return string(n) }
 
 func TestPrepareAndMount(t *testing.T) {
 	env := newTestEnv(t)
@@ -169,13 +174,19 @@ func TestPrepareAndMount(t *testing.T) {
 		Pattern:    "/secret",
 		Surface:    handlers.JSON,
 		Auth:       handlers.Permission,
-		Permission: "secret.missing",
+		Permission: notAccess("secret.missing"),
 		Label:      i18n.Key("test.secret", "Secret"),
 	}
 	err := g.Prepare(undeclared)
-	wantMsg := `authguard: route "secret.route": permission "secret.missing" isn't declared`
+	wantMsg := `authguard: route "secret.route": permission "secret.missing" is a authguard_test.notAccess, not an *access.Perm`
 	if err == nil || err.Error() != wantMsg {
 		t.Fatalf("Prepare(undeclared) = %v, want %q", err, wantMsg)
+	}
+	// A15: an *access.Perm that access doesn't declare is refused too.
+	stray := undeclared
+	stray.Permission = &access.Perm{}
+	if err := g.Prepare(stray); err == nil || err.Error() != `authguard: route "secret.route": permission "" isn't declared` {
+		t.Fatalf("Prepare(stray) = %v", err)
 	}
 
 	panicMsg := assertPanics(t, "Mount with undeclared permission", func() {
@@ -302,7 +313,7 @@ func TestMountAndCheckWithAuthtest(t *testing.T) {
 	if err := g.Check(nil, routes[2]); err == nil {
 		t.Error("Check(nil req, perm) = nil, want error")
 	}
-	if err := g.Check(httptest.NewRequest("GET", "/", nil), handlers.Route{Key: "x", Auth: handlers.Permission, Permission: "nope"}); err == nil {
+	if err := g.Check(httptest.NewRequest("GET", "/", nil), handlers.Route{Key: "x", Auth: handlers.Permission, Permission: &access.Perm{}}); err == nil {
 		t.Error("Check(undeclared perm) = nil, want error")
 	}
 }
@@ -332,7 +343,7 @@ func TestAdmitResultsMemoizationAndErrors(t *testing.T) {
 	ordersCancel := routes[3]
 	ordersCancelPerm := routes[4]
 	reportsView := routes[5]
-	undeclared := handlers.Route{Key: "x", Auth: handlers.Permission, Permission: "nope"}
+	undeclared := handlers.Route{Key: "x", Auth: handlers.Permission, Permission: &access.Perm{}}
 
 	g := authguard.New(env.kit.Auth, env.ac)
 

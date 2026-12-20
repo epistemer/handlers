@@ -71,7 +71,7 @@ func TestAnotherPermissionStore(t *testing.T) {
 
 	lbl := i18n.Key("test.store", "Route")
 	routes := []handlers.Route{
-		{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.manage", Label: lbl},
+		{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl},
 	}
 	g := authguard.New(env.kit.Auth, store, authguard.WithAPIKeys(keys, "X-API-Key"))
 	mux := http.NewServeMux()
@@ -120,4 +120,53 @@ func TestNewPanicsOnATypedNilAccess(t *testing.T) {
 	assertPanics(t, "typed nil of another store", func() { authguard.New(env.kit.Auth, ps) })
 	var m held
 	assertPanics(t, "nil map store", func() { authguard.New(env.kit.Auth, m) })
+}
+
+// nilKey is a handlers.Perm whose Key dereferences its receiver.
+type nilKey struct{ key string }
+
+func (n *nilKey) Key() string { return n.key }
+
+// A route that Mount would stop at (a permission on a session or public
+// route, or none on a permission route) is refused by the guard too: Admit
+// is reached by Table.Search without Mount. Review of A15.
+func TestGuardRefusesWhatMountPanicsOn(t *testing.T) {
+	env := newTestEnv(t)
+	g := authguard.New(env.kit.Auth, held{"u1": {permOrdersManage: true}})
+	lbl := i18n.Key("test.mismatch", "Route")
+	bad := []handlers.Route{
+		{Key: "a", Method: "GET", Prefix: "/x", Pattern: "/a", Surface: handlers.HTML, Auth: handlers.Session, Permission: permOrdersManage, Label: lbl},
+		{Key: "b", Method: "GET", Prefix: "/x", Pattern: "/b", Surface: handlers.HTML, Auth: handlers.Public, Permission: permOrdersManage, Label: lbl},
+		{Key: "c", Method: "GET", Prefix: "/x", Pattern: "/c", Surface: handlers.HTML, Auth: handlers.Permission, Label: lbl},
+	}
+	req := httptest.NewRequest("GET", "https://shop.example/x/a", nil)
+	req.AddCookie(env.signIn("sara", true))
+	var admitted func(handlers.Route) bool
+	handler := env.kit.Auth.Load(auth.Cookie())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		admitted, _ = g.Admit(r)
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+	for _, rt := range bad {
+		if err := g.Prepare(rt); err == nil {
+			t.Errorf("Prepare took route %s", rt.Key)
+		}
+		if rt.Auth != handlers.Public {
+			if err := g.Check(req, rt); err == nil {
+				t.Errorf("Check admitted route %s", rt.Key)
+			}
+		}
+		if admitted != nil && admitted(rt) {
+			t.Errorf("Admit admitted route %s", rt.Key)
+		}
+	}
+}
+
+// A typed nil of another Perm type is refused, not dereferenced.
+func TestGuardRefusesATypedNilOfAnotherPermType(t *testing.T) {
+	env := newTestEnv(t)
+	g := authguard.New(env.kit.Auth, held{})
+	rt := handlers.Route{Key: "n", Method: "GET", Prefix: "/x", Pattern: "/n", Surface: handlers.HTML, Auth: handlers.Permission, Permission: (*nilKey)(nil), Label: i18n.Key("test.nilkey", "Route")}
+	if err := g.Prepare(rt); err == nil {
+		t.Fatal("Prepare took a typed nil permission")
+	}
 }

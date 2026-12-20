@@ -3,6 +3,43 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-21 — Neon review of A15 (PR 42), checked by Claude
+
+- Fixed here, each with a test that fails without it (checked): the guard
+  now refuses what `Mount` panics on (a permission on a session or public
+  route, none on a permission route) in `Prepare`, `Check` and `Admit`, since
+  `Table.Search` reaches `Admit` without `Mount`; and `undeclared` no longer
+  calls `Key` on a typed nil of another `Perm` type.
+- Follow-ups, not blocking, left on the backlog: `handlerstest.Guard` should
+  enforce the same invariant and refuse an unhashable `Perm`; a blank import
+  shadowed by a same-named import is bound to the first (`resolvePermImport`);
+  `vet` and `lsp` skip the own-routes-package check (gen still stops it); a
+  relative `x-permission` import path (`../x`) must be refused; `crossVet`
+  has no cycle check (genx does); a routes file without `package.path` is
+  skipped by the cross checks; `openapi` loads packages once per operation.
+- Judged not a finding: a default-verified route importing an `unverified`
+  permission is admitted at the permission's own level. The Go declaration
+  decides the level, as in A17; the route's directive can't say otherwise.
+
+## 2026-12-20 — A15 moves to v0.9.0, and retires A17's `from -`
+
+- **What happened:** v0.8.0 shipped A17 (`<key> from -`) while A15, which
+  replaces every string-key `from` with the typed import, was in review.
+  A15 is now v0.9.0.
+- **Decided for you (defaults), on your 2026-12-16 "Use one form":** `from -`
+  is retired with the other string-key forms. The case it fixed, a
+  permission business code declares, is A15's `//h:perm <Name> from
+  <package>`: the route carries the business package's own `*access.Perm`
+  and the `permissions` generator declares nothing for it, so the start-up
+  panic A17 fixed can't come back (the toy shop's `CancelOrders from shop`
+  is that shape, linked into one binary). `from -` fails with
+  `write "h:perm PermOrdersRead from <package>", with the package that
+  declares it`; v0.8.0's two `from -` gen tests became one retirement test.
+- **Next:** the cross-model review, then v0.9.0 and the nested modules'
+  bump. zaynpay's R10 moves its `from -` lines to the typed import when it
+  takes v0.9.0.
+- **Waiting on you:** nothing.
+
 ## 2026-12-20 — A17: a permission declared outside the routes packages
 
 - **The bug (found by zaynpay's R10, which has staff pages over permissions
@@ -71,6 +108,56 @@ taken for you, what's next, and what's waiting on you.
   session operation is an error, with fixtures for each message.
 - **Release:** `authguard/v0.7.0` and `cmd/v0.7.0` once merged.
 - **Waiting on epistemer:** nothing.
+
+## 2026-12-16 — v0.9.0 (in review; was v0.7.0, then v0.8.0, until those shipped A14 and A17): one way to import a permission
+
+- **Asked by you:** importing a permission has one form,
+  `//h:perm <Name> from <package>`, where `<package>` is any Go package the
+  handler's file imports (a routes package or business code) and `<Name>` its
+  exported permission variable, so a missing one fails the build; drop the
+  string-key `<key> from <package>` and the bare `<package>.<Name>` forms as a
+  breaking change in v0.9.0.
+- **Landed** (same pull request): the parser, `gen`, `vet`, the language
+  server, `openapi`, the `routes/v1` schema and rules, the routes and
+  permissions generators, the docs, the skill and the extension notes, and
+  the toy shop (`PermOrdersRead from apiroutes`, `CancelOrders from shop`).
+  `routes/v1` permissions lose `from` and `alias`. The retired forms fail with
+  the line to write instead.
+- **Decided for you (defaults):** `x-permission` names the package by its
+  whole import path (a spec has no imports); a routes package whose Go isn't
+  generated yet is checked from its committed routes file; importing from
+  the handler's own routes package, or with `h:auth unverified`, is an error;
+  a blank import names the package by its own name, for a file whose only
+  use of it is the permission; `vet` on a package fails when it drops a
+  permission other committed routes import; the single-use warning counts
+  imports by variable; the baseline check doesn't count the old `from`
+  entries as orphaned grants; `WithRoutesPackage` (vet's guess at the routes
+  package's name) is gone, since nothing names a routes package by name now.
+- **Next:** the cross-model review, then the tags.
+- **Waiting on you:** the review on your computer, then the tags.
+
+## 2026-12-16 — v0.9.0 (in review): the route table carries the permission
+
+- **Asked by you:** handlers that each get their own typed permission by
+  default, with directives only to share one, opt out, or import one already
+  declared; the typed permission gates its route, hides links to it, is
+  searchable at run time and is usable anywhere in app code. Everything but
+  the typed value in the route table and the import of a permission declared
+  in Go was already there.
+- **Landed** (pull request, not merged): A15,
+  [ADR 0010](adr/0010-typed-route-permissions.md). `Route.Permission` is a
+  `handlers.Perm`; the routes generator writes the variable;
+  `//h:perm <package>.<Name>`; `routes/v1` `package.path`, `permissionGo` and
+  `alias`; `Mount`, `authguard` and `handlerstest` take the value.
+- **Decided for you (defaults):** an interface in the root so it keeps no
+  auth dependency; the Go form's qualifier is an import of the handler's file,
+  as in Go code; the Go form isn't allowed in `x-permission` or with
+  `unverified` (the declaration sets the level); key sharing and `from` stay;
+  routes packages that take from each other in a circle are an error;
+  `handlerstest.Perm` returns a fresh value per call.
+- **Next:** a cross-model review; then v0.8.0 and the nested modules'
+  requires (T1.3).
+- **Waiting on you:** the review on your computer, then the tags.
 
 ## 2026-12-02 — v0.6.0: a fresh-proof window, links that aren't errors yet, API keys
 

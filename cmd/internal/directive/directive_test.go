@@ -3,6 +3,7 @@ package directive_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -367,11 +368,6 @@ func TestParsePerm(t *testing.T) {
 			want:   directive.PermValue{Key: "orders.manage", Text: "Manage all store orders"},
 		},
 		{
-			in:     "orders.manage from apiroutes",
-			prefix: "h:perm",
-			want:   directive.PermValue{Key: "orders.manage", From: "apiroutes"},
-		},
-		{
 			in:     "",
 			prefix: "h:perm",
 			errMsg: `h:perm: "" is not a key`,
@@ -382,49 +378,107 @@ func TestParsePerm(t *testing.T) {
 			errMsg: `h:perm: "bad-key" is not a key`,
 		},
 		{
+			in:     "bad-key",
+			prefix: "x-permission",
+			errMsg: `x-permission "bad-key" is not a key`,
+		},
+		// A15: one form imports a permission declared elsewhere.
+		{
+			in:     "CancelOrders from shop",
+			prefix: "h:perm",
+			want:   directive.PermValue{Name: "CancelOrders", From: "shop"},
+		},
+		{
+			in:     "PermOrdersRead from apiroutes",
+			prefix: "h:perm",
+			want:   directive.PermValue{Name: "PermOrdersRead", From: "apiroutes"},
+		},
+		{
+			in:     "CancelOrders from example.com/shop/internal/shop",
+			prefix: "x-permission",
+			want:   directive.PermValue{Name: "CancelOrders", From: "example.com/shop/internal/shop"},
+		},
+		{
+			in:     "CancelOrders",
+			prefix: "h:perm",
+			errMsg: `h:perm: "CancelOrders" is not a key; to import a permission, write "h:perm CancelOrders from <package>"`,
+		},
+		{
+			in:     "CancelOrders Cancel orders",
+			prefix: "h:perm",
+			errMsg: `h:perm: "CancelOrders" is not a key; to import a permission, write "h:perm CancelOrders from <package>"`,
+		},
+		{
+			in:     "CancelOrders from shop extra",
+			prefix: "h:perm",
+			errMsg: `h:perm CancelOrders: write "h:perm CancelOrders from <package>", with nothing after`,
+		},
+		{
+			in:     "CancelOrders from",
+			prefix: "x-permission",
+			errMsg: `x-permission CancelOrders from: write "CancelOrders from <import path>"`,
+		},
+		{
+			in:     "CancelOrders from 123pkg",
+			prefix: "h:perm",
+			errMsg: `h:perm CancelOrders from 123pkg: "123pkg" is not a package name`,
+		},
+		{
+			in:     "CancelOrders from _",
+			prefix: "h:perm",
+			errMsg: `h:perm CancelOrders from _: "_" is not a package name`,
+		},
+		{
+			in:     "CancelOrders from func",
+			prefix: "h:perm",
+			errMsg: `h:perm CancelOrders from func: "func" is not a package name`,
+		},
+		{
+			in:     "CancelOrders from shop/../x y",
+			prefix: "x-permission",
+			errMsg: `x-permission CancelOrders: write "CancelOrders from <import path>", with nothing after`,
+		},
+		{
+			in:     "CancelOrders from shop:x",
+			prefix: "x-permission",
+			errMsg: `x-permission CancelOrders from shop:x: "shop:x" is not an import path`,
+		},
+		// The retired forms say what to write instead.
+		{
+			in:     "orders.manage from apiroutes",
+			prefix: "h:perm",
+			errMsg: `h:perm orders.manage from apiroutes: import the permission by its Go variable: write "h:perm PermOrdersManage from apiroutes"`,
+		},
+		{
 			in:     "orders.manage from",
 			prefix: "h:perm",
-			errMsg: `h:perm: write "h:perm orders.manage from <package>", with nothing after`,
+			errMsg: `h:perm orders.manage from <package>: import the permission by its Go variable: write "h:perm PermOrdersManage from <package>"`,
 		},
+		// v0.8.0's "from -" (A17) is retired by the typed import (v0.9.0).
 		{
-			in:     "orders.manage from apiroutes extra",
+			in:     "orders.read from -",
 			prefix: "h:perm",
-			errMsg: `h:perm: write "h:perm orders.manage from <package>", with nothing after`,
+			errMsg: `h:perm orders.read from -: import the permission by the Go variable that declares it: write "h:perm PermOrdersRead from <package>", with the package that declares it`,
 		},
 		{
-			in:     "orders.manage from 123pkg",
-			prefix: "h:perm",
-			errMsg: `h:perm: write "h:perm orders.manage from <package>", with nothing after`,
-		},
-		{
-			in:     "orders.manage from _",
-			prefix: "h:perm",
-			errMsg: `h:perm: write "h:perm orders.manage from <package>", with nothing after`,
-		},
-		{
-			in:     "orders.manage from -",
-			prefix: "h:perm",
-			want:   directive.PermValue{Key: "orders.manage", From: "-"},
-		},
-		{
-			in:     "orders.manage from -",
+			in:     "orders.read from -",
 			prefix: "x-permission",
-			want:   directive.PermValue{Key: "orders.manage", From: "-"},
-		},
-		{
-			in:     "orders.manage from func",
-			prefix: "h:perm",
-			errMsg: `h:perm: write "h:perm orders.manage from <package>", with nothing after`,
-		},
-		{
-			in:     "orders.manage from",
-			prefix: "x-permission",
-			errMsg: `x-permission: write "orders.manage from <package>", with nothing after`,
+			errMsg: `x-permission orders.read from -: import the permission by the Go variable that declares it: write "PermOrdersRead from <import path>", with the package that declares it`,
 		},
 		{
 			in:     "orders.manage from apiroutes",
 			prefix: "x-permission",
-			want:   directive.PermValue{Key: "orders.manage", From: "apiroutes"},
+			errMsg: `x-permission orders.manage from apiroutes: import the permission by its Go variable: write "PermOrdersManage from <import path>"`,
+		},
+		{
+			in:     "shop.CancelOrders",
+			prefix: "h:perm",
+			errMsg: `h:perm shop.CancelOrders: write "h:perm CancelOrders from shop"`,
+		},
+		{
+			in:     "shop.CancelOrders",
+			prefix: "x-permission",
+			errMsg: `x-permission shop.CancelOrders: write "CancelOrders from <import path>"`,
 		},
 	}
 
@@ -444,28 +498,26 @@ func TestPermDirectiveDiagnostics(t *testing.T) {
 import "net/http"
 type H struct{}
 `
-	t.Run("from_naming_this_package", func(t *testing.T) {
+	t.Run("import_with_unverified", func(t *testing.T) {
 		src := header + `
 //h:key orders.list
 //h:method GET
 //h:path /orders
 //h:desc Orders
-//h:perm orders.manage from adminroutes
+//h:perm ListOrders from shop
+//h:auth unverified
 func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 `
-		_, diags := directive.Syntax(map[string][]byte{"handlers.go": []byte(src)}, directive.WithRoutesPackage("adminroutes"))
-		var errs []directive.Diagnostic
+		_, diags := directive.Syntax(map[string][]byte{"handlers.go": []byte(src)})
+		var errs []string
 		for _, d := range diags {
 			if d.Severity == directive.Error {
-				errs = append(errs, d)
+				errs = append(errs, d.String())
 			}
 		}
-		if len(errs) != 1 {
-			t.Fatalf("got %d errs, want 1: %v", len(errs), errs)
-		}
-		want := `handlers.go:9:1: h:perm: adminroutes is this routes package; declare the permission here`
-		if errs[0].String() != want {
-			t.Fatalf("err = %q, want %q", errs[0].String(), want)
+		want := `handlers.go:9:1: h:perm ListOrders from shop: its level is set where it is declared, not by h:auth unverified`
+		if len(errs) != 1 || errs[0] != want {
+			t.Fatalf("errs = %q, want [%q]", errs, want)
 		}
 	})
 
@@ -501,7 +553,9 @@ func (h *H) Order(w http.ResponseWriter, r *http.Request) error { return nil }
 		}
 	})
 
-	t.Run("declared_and_taken_declared_first", func(t *testing.T) {
+	t.Run("import_beside_shared_key", func(t *testing.T) {
+		// An import and a shared key are separate permissions: neither
+		// counts toward the other's routes.
 		src := header + `
 //h:key orders.list
 //h:method GET
@@ -514,86 +568,17 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 //h:method GET
 //h:path /orders/detail
 //h:desc Order detail
-//h:perm orders.manage from apiroutes
+//h:perm PermOrdersManage from apiroutes
 func (h *H) Order(w http.ResponseWriter, r *http.Request) error { return nil }
 `
 		_, diags := directive.Syntax(map[string][]byte{"handlers.go": []byte(src)})
-		var errs []directive.Diagnostic
+		var got []string
 		for _, d := range diags {
-			if d.Severity == directive.Error {
-				errs = append(errs, d)
-			}
+			got = append(got, d.String())
 		}
-		if len(errs) != 1 {
-			t.Fatalf("got %d errs, want 1: %v", len(errs), errs)
-		}
-		want := `handlers.go:16:1: permission "orders.manage" is declared in this package at handlers.go:9, so it can't be taken from apiroutes`
-		if errs[0].String() != want {
-			t.Fatalf("err = %q, want %q", errs[0].String(), want)
-		}
-	})
-
-	t.Run("declared_and_taken_taken_first", func(t *testing.T) {
-		src := header + `
-//h:key orders.detail
-//h:method GET
-//h:path /orders/detail
-//h:desc Order detail
-//h:perm orders.manage from apiroutes
-func (h *H) Order(w http.ResponseWriter, r *http.Request) error { return nil }
-
-//h:key orders.list
-//h:method GET
-//h:path /orders
-//h:desc Orders
-//h:perm orders.manage
-func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
-`
-		_, diags := directive.Syntax(map[string][]byte{"handlers.go": []byte(src)})
-		var errs []directive.Diagnostic
-		for _, d := range diags {
-			if d.Severity == directive.Error {
-				errs = append(errs, d)
-			}
-		}
-		if len(errs) != 1 {
-			t.Fatalf("got %d errs, want 1: %v", len(errs), errs)
-		}
-		want := `handlers.go:9:1: permission "orders.manage" is declared in this package at handlers.go:16, so it can't be taken from apiroutes`
-		if errs[0].String() != want {
-			t.Fatalf("err = %q, want %q", errs[0].String(), want)
-		}
-	})
-
-	t.Run("taken_from_two_packages", func(t *testing.T) {
-		src := header + `
-//h:key orders.list
-//h:method GET
-//h:path /orders
-//h:desc Orders
-//h:perm orders.manage from pkgA
-func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
-
-//h:key orders.detail
-//h:method GET
-//h:path /orders/detail
-//h:desc Order detail
-//h:perm orders.manage from pkgB
-func (h *H) Order(w http.ResponseWriter, r *http.Request) error { return nil }
-`
-		_, diags := directive.Syntax(map[string][]byte{"handlers.go": []byte(src)})
-		var errs []directive.Diagnostic
-		for _, d := range diags {
-			if d.Severity == directive.Error {
-				errs = append(errs, d)
-			}
-		}
-		if len(errs) != 1 {
-			t.Fatalf("got %d errs, want 1: %v", len(errs), errs)
-		}
-		want := `handlers.go:16:1: permission "orders.manage" is taken from pkgA at handlers.go:9, not pkgB`
-		if errs[0].String() != want {
-			t.Fatalf("err = %q, want %q", errs[0].String(), want)
+		want := []string{`handlers.go:9:1: h:perm "orders.manage" is used by this route only (warning)`}
+		if !slices.Equal(got, want) {
+			t.Fatalf("diags = %q, want %q", got, want)
 		}
 	})
 
@@ -619,7 +604,7 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
 		}
 
 		// With external taking route: single-use warning is suppressed
-		_, diags = directive.Syntax(map[string][]byte{"handlers.go": []byte(src)}, directive.WithExternalPermCounts(map[string]int{"orders.manage": 1}))
+		_, diags = directive.Syntax(map[string][]byte{"handlers.go": []byte(src)}, directive.WithExternalPermCounts(map[string]int{"PermOrdersManage": 1}))
 		var warns2 []directive.Diagnostic
 		for _, d := range diags {
 			if d.Severity == directive.Warning {

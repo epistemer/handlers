@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/epistemer/auth"
+	"github.com/epistemer/auth/access"
 	"github.com/epistemer/errors"
 	"github.com/epistemer/handlers/examples/shop/internal/ids"
 	"github.com/epistemer/handlers/examples/shop/internal/models"
@@ -21,6 +22,12 @@ var (
 	ErrOrderNotFound         = errors.Key("errors.shop.order_not_found", "order not found", errors.NotFound)
 	ErrOrderAlreadyCancelled = errors.Key("errors.shop.order_already_cancelled", "order already cancelled", errors.Conflict)
 )
+
+// CancelOrders is a permission the shop declares itself (A15). The admin
+// cancel route imports it with //h:perm CancelOrders from shop, so the route
+// table carries this very value, and the shop can grant or check it
+// anywhere.
+var CancelOrders = access.Permission("orders.cancel", "Cancel orders")
 
 // Product is a toy sold by the shop.
 type Product struct {

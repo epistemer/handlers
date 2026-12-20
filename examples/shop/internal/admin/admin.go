@@ -12,6 +12,7 @@ import (
 	"github.com/epistemer/auth"
 	"github.com/epistemer/errors"
 	"github.com/epistemer/handlers"
+	_ "github.com/epistemer/handlers/examples/shop/apiroutes" // the Orders route imports its permission
 	"github.com/epistemer/handlers/examples/shop/internal/adminroutes"
 	"github.com/epistemer/handlers/examples/shop/internal/ids"
 	"github.com/epistemer/handlers/examples/shop/internal/models"
@@ -256,7 +257,7 @@ func (h *H) Product(w http.ResponseWriter, r *http.Request, id ids.ProductID) er
 //h:method GET
 //h:path /orders
 //h:desc Orders
-//h:perm orders.read from apiroutes
+//h:perm PermOrdersRead from apiroutes
 //h:view
 //h:search
 func (h *H) Orders(w http.ResponseWriter, r *http.Request) error {
@@ -300,7 +301,6 @@ func (h *H) Orders(w http.ResponseWriter, r *http.Request) error {
 //h:method GET
 //h:path /orders/{id}
 //h:desc Order detail
-//h:perm orders.manage Manage orders
 //h:view
 //h:param id from orders.list label Order ID
 func (h *H) Order(w http.ResponseWriter, r *http.Request, id ids.OrderID) error {
@@ -344,7 +344,7 @@ func (h *H) Order(w http.ResponseWriter, r *http.Request, id ids.OrderID) error 
 //h:method POST
 //h:path /orders/{id}/cancel
 //h:desc Cancel order
-//h:perm orders.manage Manage orders
+//h:perm CancelOrders from shop
 //h:body 20MiB
 //h:param id label Order ID
 func (h *H) OrderCancel(w http.ResponseWriter, r *http.Request, id ids.OrderID) error {

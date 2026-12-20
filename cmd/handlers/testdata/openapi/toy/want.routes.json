@@ -4,7 +4,8 @@
   "source": "toy/spec.yaml",
   "package": {
     "name": "apiroutes",
-    "dir": "apiroutes"
+    "dir": "apiroutes",
+    "path": "example.com/api/apiroutes"
   },
   "surface": "json",
   "prefix": "/api/v1",

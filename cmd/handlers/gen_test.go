@@ -548,7 +548,7 @@ func (h *H) BItem(w http.ResponseWriter, r *http.Request, name string) error { r
 	}
 	for _, want := range []string{
 		`key "a.home" also at pkgAroutes/zz_pkgAroutes.routes.json:1`,
-		`permission "shared.perm" is in pkgAroutes and pkgBroutes; declare it in one and take it from there with "from <package>"`,
+		`permission "shared.perm" is in pkgAroutes and pkgBroutes; declare it in one and import it from there with "h:perm PermSharedPerm from <package>"`,
 		`GET /a/items/{name} conflicts with GET /a/items/{id} at pkgAroutes/zz_pkgAroutes.routes.json:1`,
 	} {
 		if !strings.Contains(stdout, want) {
@@ -557,172 +557,171 @@ func (h *H) BItem(w http.ResponseWriter, r *http.Request, name string) error { r
 	}
 }
 
-func TestVetA7CrossPackageChecks(t *testing.T) {
+func TestVetA15CrossPackageChecks(t *testing.T) {
 	bin := buildHandlers(t)
 
-	setupMod := func(t *testing.T) string {
+	// A module whose routes package apiroutes declares one permission in its
+	// committed routes file. Its Go isn't generated yet, so vet reads the
+	// declaration from the routes file (the Go variable case is in the
+	// directive package's tests).
+	setup := func(t *testing.T, permKey, varName string) string {
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/veta7\n\ngo 1.26.0\n"), 0o644); err != nil {
-			t.Fatal(err)
+		files := map[string]string{
+			"go.mod":           "module example.com/veta14\n\ngo 1.26.0\n",
+			"apiroutes/doc.go": "package apiroutes\n",
 		}
-		return dir
-	}
-
-	writeCommittedRoutes := func(t *testing.T, dir, routesRel, pkgName, permKey, permLevel string) {
-		p := filepath.Join(dir, routesRel, "zz_"+pkgName+".routes.json")
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		var perms []map[string]any
-		if permKey != "" {
-			perms = append(perms, map[string]any{
-				"key":   permKey,
-				"var":   "Perm" + strings.ReplaceAll(permKey, ".", ""),
-				"text":  "Perm Text",
-				"level": permLevel,
-			})
-		}
-		body := map[string]any{
-			"domain":      "routes/v1",
-			"producer":    "handlers",
-			"source":      routesRel,
-			"package":     map[string]any{"name": pkgName, "dir": routesRel},
-			"surface":     "html",
-			"prefix":      "/" + pkgName,
-			"routes":      []any{},
-			"permissions": perms,
-		}
-		b, err := json.Marshal(body)
+		doc, err := json.Marshal(map[string]any{
+			"domain":   "routes/v1",
+			"producer": "handlers",
+			"source":   "api",
+			"package":  map[string]any{"name": "apiroutes", "dir": "apiroutes", "path": "example.com/veta14/apiroutes"},
+			"surface":  "html",
+			"prefix":   "/api",
+			"routes":   []any{},
+			"permissions": []any{map[string]any{
+				"key": permKey, "var": varName, "text": "Perm Text", "level": "verified",
+			}},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(p, b, 0o644); err != nil {
+		files["apiroutes/zz_apiroutes.routes.json"] = string(doc)
+		for rel, body := range files {
+			p := filepath.Join(dir, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	admin := func(t *testing.T, dir, directives string) {
+		if err := os.MkdirAll(filepath.Join(dir, "admin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "admin", "h.go"), []byte(`package admin
+
+import (
+	"net/http"
+
+	"example.com/veta14/apiroutes"
+)
+
+var _ = apiroutes.Ready
+
+type H struct{}
+
+//h:key admin.list
+//h:method GET
+//h:path /list
+//h:desc List
+`+directives+`
+func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
+`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "apiroutes", "ready.go"), []byte("package apiroutes\n\nfunc Ready() {}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
+	vet := func(t *testing.T, dir string, wantCode int, want string) {
+		t.Helper()
+		code, stdout, stderr := runBin(t, bin, dir, "", "vet", "./admin")
+		if code != wantCode || (want == "" && stdout != "") || !strings.Contains(stdout, want) {
+			t.Errorf("vet = (%d, %q, %q), want exit %d and %q", code, stdout, stderr, wantCode, want)
+		}
+	}
 
-	t.Run("no_routes_package", func(t *testing.T) {
-		dir := setupMod(t)
-		if err := os.MkdirAll(filepath.Join(dir, "admin"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "admin", "h.go"), []byte(`package admin
-import "net/http"
-type H struct{}
-//h:key admin.list
-//h:method GET
-//h:path /list
-//h:desc List
-//h:perm orders.read from apiroutes
-func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
-`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		code, stdout, _ := runBin(t, bin, dir, "", "vet", "./admin")
-		if code != 1 {
-			t.Fatalf("exit = %d, want 1", code)
-		}
-		want := `permission "orders.read" in admin: no routes package apiroutes`
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout = %q, want %q", stdout, want)
-		}
-	})
-
-	t.Run("two_routes_packages", func(t *testing.T) {
-		dir := setupMod(t)
-		writeCommittedRoutes(t, dir, "api1routes", "apiroutes", "perm.one", "verified")
-		writeCommittedRoutes(t, dir, "api2routes", "apiroutes", "perm.two", "verified")
-		if err := os.MkdirAll(filepath.Join(dir, "admin"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "admin", "h.go"), []byte(`package admin
-import "net/http"
-type H struct{}
-//h:key admin.list
-//h:method GET
-//h:path /list
-//h:desc List
-//h:perm perm.one from apiroutes
-func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
-`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		code, stdout, _ := runBin(t, bin, dir, "", "vet", "./admin")
-		if code != 1 {
-			t.Fatalf("exit = %d, want 1", code)
-		}
-		want := `permission "perm.one" in admin: two routes packages are named apiroutes, in api1routes and api2routes`
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout = %q, want %q", stdout, want)
-		}
+	t.Run("imports_a_declared_permission", func(t *testing.T) {
+		dir := setup(t, "orders.read", "PermOrdersRead")
+		admin(t, dir, "//h:perm PermOrdersRead from apiroutes")
+		vet(t, dir, 0, "")
 	})
 
 	t.Run("doesnt_declare_it", func(t *testing.T) {
-		dir := setupMod(t)
-		writeCommittedRoutes(t, dir, "apiroutes", "apiroutes", "other.perm", "verified")
-		if err := os.MkdirAll(filepath.Join(dir, "admin"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "admin", "h.go"), []byte(`package admin
-import "net/http"
-type H struct{}
-//h:key admin.list
-//h:method GET
-//h:path /list
-//h:desc List
-//h:perm orders.read from apiroutes
-func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
-`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		code, stdout, _ := runBin(t, bin, dir, "", "vet", "./admin")
-		if code != 1 {
-			t.Fatalf("exit = %d, want 1", code)
-		}
-		want := `permission "orders.read" in admin: apiroutes doesn't declare it`
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout = %q, want %q", stdout, want)
-		}
+		dir := setup(t, "other.perm", "PermOtherPerm")
+		admin(t, dir, "//h:perm PermOrdersRead from apiroutes")
+		vet(t, dir, 1, `h:perm PermOrdersRead from apiroutes: example.com/veta14/apiroutes declares no permission PermOrdersRead`)
 	})
 
-	t.Run("unverified_mismatch", func(t *testing.T) {
-		dir := setupMod(t)
-		writeCommittedRoutes(t, dir, "apiroutes", "apiroutes", "orders.read", "verified")
-		if err := os.MkdirAll(filepath.Join(dir, "admin"), 0o755); err != nil {
+	t.Run("not_imported", func(t *testing.T) {
+		dir := setup(t, "orders.read", "PermOrdersRead")
+		admin(t, dir, "//h:perm PermOrdersRead from shoproutes")
+		vet(t, dir, 1, `h:perm PermOrdersRead from shoproutes: shoproutes isn't imported by h.go`)
+	})
+
+	t.Run("unverified_with_an_import", func(t *testing.T) {
+		dir := setup(t, "orders.read", "PermOrdersRead")
+		admin(t, dir, "//h:auth unverified\n//h:perm PermOrdersRead from apiroutes")
+		vet(t, dir, 1, `h:perm PermOrdersRead from apiroutes: its level is set where it is declared, not by h:auth unverified`)
+	})
+
+	// Vetting the declaring package checks the committed routes files that
+	// import from it: dropping a permission another package imports fails.
+	t.Run("drops_an_imported_permission", func(t *testing.T) {
+		dir := setup(t, "orders.read", "PermOrdersRead")
+		if err := os.MkdirAll(filepath.Join(dir, "api"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "admin", "h.go"), []byte(`package admin
+		if err := os.WriteFile(filepath.Join(dir, "api", "h.go"), []byte(`package api
+
 import "net/http"
+
 type H struct{}
-//h:key admin.list
+
+//h:key api.orders
 //h:method GET
-//h:path /list
-//h:desc List
-//h:auth unverified
-//h:perm orders.read from apiroutes
-func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
+//h:path /orders
+//h:desc Orders
+//h:perm orders.list
+func (h *H) Orders(w http.ResponseWriter, r *http.Request) error { return nil }
+
+//h:key api.order
+//h:method GET
+//h:path /orders/{id}
+//h:desc Order
+//h:perm orders.list
+func (h *H) Order(w http.ResponseWriter, r *http.Request, id int64) error { return nil }
 `), 0o644); err != nil {
 			t.Fatal(err)
 		}
-
-		code, stdout, _ := runBin(t, bin, dir, "", "vet", "./admin")
-		if code != 1 {
-			t.Fatalf("exit = %d, want 1", code)
+		taking, err := json.Marshal(map[string]any{
+			"domain":   "routes/v1",
+			"producer": "handlers",
+			"source":   "admin",
+			"package":  map[string]any{"name": "adminroutes", "dir": "adminroutes", "path": "example.com/veta14/adminroutes"},
+			"surface":  "html",
+			"prefix":   "/admin",
+			"routes": []any{map[string]any{
+				"key": "admin.list", "method": "GET", "pattern": "/list", "name": "List", "var": "L10nList", "text": "List",
+				"auth": "permission", "view": false, "search": false, "params": []any{},
+				"permissionGo": map[string]any{"import": "example.com/veta14/apiroutes", "alias": "apiroutes", "name": "PermOrdersRead"},
+			}},
+			"permissions": []any{},
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		want := `permission "orders.read" in admin: admin.list is unverified and the declaration in apiroutes isn't`
-		if !strings.Contains(stdout, want) {
-			t.Errorf("stdout = %q, want %q", stdout, want)
+		if err := os.MkdirAll(filepath.Join(dir, "adminroutes"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "adminroutes", "zz_adminroutes.routes.json"), taking, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, stderr := runBin(t, bin, dir, "", "vet", "./api")
+		want := `h:perm PermOrdersRead from apiroutes in adminroutes: apiroutes declares no permission PermOrdersRead`
+		if code != 1 || !strings.Contains(stdout, want) {
+			t.Errorf("vet = (%d, %q, %q), want exit 1 and %q", code, stdout, stderr, want)
 		}
 	})
 }
 
-// A permission declared by Go code outside every routes package is named by
-// "from -": the routes file records it without a var or a text, and neither
-// gen nor vet looks for a routes package that declares it.
-func TestGenPermissionFromOutside(t *testing.T) {
+// v0.8.0's "from -" (A17) named a permission declared outside the routes
+// packages by its key. v0.9.0 keeps one form, the typed import, so vet
+// refuses "from -" and names the line to write.
+func TestVetPermissionFromDashRetired(t *testing.T) {
 	bin := buildHandlers(t)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/ext\n\ngo 1.26.0\n"), 0o644); err != nil {
@@ -744,66 +743,9 @@ func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
 	if err := os.WriteFile(filepath.Join(dir, "admin", "h.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, errOut := runBin(t, bin, dir, "", "vet", "./admin"); code != 0 {
-		t.Fatalf("vet = (%d, %q, %q)", code, out, errOut)
-	}
-	if code, _, errOut := runBin(t, bin, dir, "", "gen", "-out", "adminroutes", "-prefix", "/admin", "./admin"); code != 0 {
-		t.Fatalf("gen = (%d, %q)", code, errOut)
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "adminroutes", "zz_adminroutes.routes.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Permissions []map[string]any `json:"permissions"`
-	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		t.Fatal(err)
-	}
-	if len(doc.Permissions) != 1 || doc.Permissions[0]["from"] != "-" || doc.Permissions[0]["var"] != nil || doc.Permissions[0]["text"] != nil {
-		t.Fatalf("permissions = %v, want one entry from \"-\" with no var or text", doc.Permissions)
-	}
-}
-
-func TestVetPermissionFromOutsideAlsoDeclared(t *testing.T) {
-	bin := buildHandlers(t)
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/ext2\n\ngo 1.26.0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// A committed routes file of another package declares orders.read.
-	p := filepath.Join(dir, "apiroutes", "zz_apiroutes.routes.json")
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body, _ := json.Marshal(map[string]any{
-		"domain": "routes/v1", "producer": "handlers", "source": "apiroutes",
-		"package": map[string]any{"name": "apiroutes", "dir": "apiroutes"},
-		"surface": "html", "prefix": "/api", "routes": []any{},
-		"permissions": []map[string]any{{"key": "orders.read", "var": "PermOrdersRead", "text": "Read", "level": "verified"}},
-	})
-	if err := os.WriteFile(p, body, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "admin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	src := `package admin
-import "net/http"
-type H struct{}
-//h:key admin.list
-//h:method GET
-//h:path /list
-//h:desc List
-//h:perm orders.read from -
-func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
-`
-	if err := os.WriteFile(filepath.Join(dir, "admin", "h.go"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	code, out, _ := runBin(t, bin, dir, "", "vet", "./admin")
-	want := `permission "orders.read" in admin is taken from outside with "from -", and apiroutes declares it`
-	if code != 1 || !strings.Contains(out, want) {
-		t.Fatalf("vet = (%d, %q), want exit 1 with %q", code, out, want)
+	code, out, errOut := runBin(t, bin, dir, "", "vet", "./admin")
+	want := `write "h:perm PermOrdersRead from <package>"`
+	if code != 1 || !strings.Contains(out+errOut, want) {
+		t.Fatalf("vet = (%d, %q, %q), want exit 1 with %q", code, out, errOut, want)
 	}
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/epistemer/errors"
 	"github.com/epistemer/handlers"
+	"github.com/epistemer/handlers/handlerstest"
 	"github.com/epistemer/i18n"
 	"github.com/epistemer/i18n/i18ntest"
 )
@@ -482,7 +483,7 @@ func TestMountChainAndRouting(t *testing.T) {
 	t.Run("chain order, Prepare once, public skips guard, HEAD on GET, {$}, catch-all HTML", func(t *testing.T) {
 		routes := []handlers.Route{
 			{Key: "home", Method: "GET", Prefix: "/admin", Pattern: "/", Surface: handlers.HTML, Auth: handlers.Public, Label: testRouteLabel},
-			{Key: "orders", Method: "POST", Prefix: "/admin", Pattern: "/orders", Surface: handlers.HTML, Auth: handlers.Permission, Permission: "orders.write", Label: testRouteLabel},
+			{Key: "orders", Method: "POST", Prefix: "/admin", Pattern: "/orders", Surface: handlers.HTML, Auth: handlers.Permission, Permission: permOf("orders.write"), Label: testRouteLabel},
 		}
 		g := &fakeGuard{}
 		var events []string
@@ -744,7 +745,7 @@ func TestMountHandleHTTPAndWriter(t *testing.T) {
 
 	t.Run("HandleHTTP chain order: route, guard, middleware, validate, handler", func(t *testing.T) {
 		routes := []handlers.Route{
-			{Key: "api.orders.create", Method: "POST", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.write", Label: testRouteLabel},
+			{Key: "api.orders.create", Method: "POST", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOf("orders.write"), Label: testRouteLabel},
 			{Key: "api.ping", Method: "GET", Prefix: "/api", Pattern: "/ping", Surface: handlers.JSON, Auth: handlers.Public, Label: testRouteLabel},
 		}
 		g := &fakeGuard{}
@@ -854,4 +855,22 @@ func TestMountHandleHTTPAndWriter(t *testing.T) {
 			t.Errorf("empty mount default writer = non-nil, want nil")
 		}
 	})
+}
+
+// perms holds one permission per key, so a route table and Granted written
+// by hand share the value (A15).
+var (
+	permsMu sync.Mutex
+	perms   = map[string]handlers.Perm{}
+)
+
+func permOf(key string) handlers.Perm {
+	permsMu.Lock()
+	defer permsMu.Unlock()
+	p, ok := perms[key]
+	if !ok {
+		p = handlerstest.Perm(key)
+		perms[key] = p
+	}
+	return p
 }
