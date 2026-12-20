@@ -108,7 +108,8 @@ func ByKey(key string) (handlers.Route, bool) {
 // Mount registers the API's routes on mux through the router it passes to
 // register, which hands it to oapi-codegen's HandlerWithOptions. When
 // register returns, Mount panics if a route of the table wasn't registered.
-func Mount(mux *http.ServeMux, g handlers.Guard, spec *openapi3.T, register func(rt *openapi.Router), opts ...handlers.Option) {
+// g admits the one kind of caller the document's security lists (A18).
+func Mount(mux *http.ServeMux, g handlers.SessionGuard, spec *openapi3.T, register func(rt *openapi.Router), opts ...handlers.Option) {
 	openapi.Mount(mux, Routes, g, spec, register, opts...)
 }
 

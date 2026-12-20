@@ -19,6 +19,7 @@
       }
     },
     "surface": {"type": "string", "enum": ["html", "json"]},
+    "callers": {"type": "string", "enum": ["sessions", "keys"], "description": "(A18) The one kind of caller the json surface's guard admits; absent on html."},
     "prefix": {"type": "string", "pattern": "^(/[^/]+)*$"},
     "routes": {
       "type": "array",

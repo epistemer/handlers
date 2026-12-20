@@ -8,6 +8,7 @@
     "path": "app/apiroutes"
   },
   "surface": "json",
+  "callers": "sessions",
   "prefix": "/api/v1",
   "routes": [
     {

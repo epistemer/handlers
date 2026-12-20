@@ -375,7 +375,7 @@ func TestAPIRoutesADR0003(t *testing.T) {
 	}
 
 	apiMux := http.NewServeMux()
-	apiroutes.Mount(apiMux, g, spec, func(rt *openapi.Router) {
+	apiroutes.Mount(apiMux, handlerstest.SessionGuard{Guard: g}, spec, func(rt *openapi.Router) {
 		apigen.HandlerWithOptions(
 			apigen.NewStrictHandlerWithOptions(impl, nil, apigen.StrictHTTPServerOptions{
 				RequestErrorHandlerFunc:  rt.RequestError,

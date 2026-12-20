@@ -10,6 +10,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Decided by epistemer on 2026-12-16. The design is
 [ADR 0010](docs/adr/0010-typed-route-permissions.md).
 
+A18, one guard per kind of caller, decided by epistemer on 2026-12-20, is
+in the same release: `authguard/v0.9.0`, `cmd/v0.9.0` and the new
+`keyguard/v0.1.0` (see "A18" below).
+
+### A18: one guard per kind of caller (breaking)
+- **Breaking:** a guard admits one kind of caller and says which:
+  `Callers() handlers.Sessions` (`handlers.SessionGuard`) or
+  `Callers() handlers.Keys` (`handlers.KeyGuard`).
+- **Breaking:** `authguard.New` returns a `handlers.SessionGuard` and admits
+  sessions only. `authguard.Permissions` is `Can` alone. `WithAPIKeys`,
+  `KeyOption`, `KeyLimit`, `KeyClient`, `KeyClock`, `KeyFrom`,
+  `ErrTooManyKeys`, `ErrKeyUnavailable`, `ErrBothCredentials` and
+  `ErrNeedsPerson` are removed; an API key header is ignored.
+- **Added:** the module `github.com/epistemer/handlers/keyguard`: `New(keys,
+  perms, header, …)` returns a `handlers.KeyGuard` that admits API keys
+  only, judged by the key's scopes and `keyguard.Permissions.Check`, the
+  owner's own record; `Limit`, `Client`, `Clock`, `KeyFrom`, `ErrNoKey`
+  (401), `ErrTooManyKeys` (429), `ErrUnavailable` (503). `Prepare` refuses
+  a session route, a page and a fresh-proof window.
+- **Added:** `keyguard/keyguardtest.Run`, the test every key permission
+  store passes (in place of the draft A16 shared test).
+- **Breaking:** `handlers openapi` refuses an operation that lists an API key
+  and a bearer scheme, and a document whose operations list different
+  kinds. `routes/v1` gains `callers` (`sessions` or `keys`), required on the
+  json surface; the generated `Mount` takes a `handlers.SessionGuard` or a
+  `handlers.KeyGuard` to match. Regenerate the API routes packages.
+- **Added:** `handlerstest.SessionGuard` and `handlerstest.KeyGuard` wrap any
+  guard as the kind a generated `Mount` asks for.
+
 ### Changed
 - **Breaking:** `Route.Permission` is a `handlers.Perm` (`Key() string`),
   the permission itself, not its key (A15). `*access.Perm` implements it;

@@ -19,7 +19,7 @@ tool (
 require (
 	github.com/epistemer/auth v0.5.0
 	github.com/epistemer/genx v0.2.0
-	github.com/epistemer/handlers v0.6.1-0.20261216134356-e8c8ba9c68b3
+	github.com/epistemer/handlers v0.8.1-0.20261220174436-d3da84bfd919
 	github.com/epistemer/handlers/authguard v0.0.0
 	github.com/epistemer/handlers/openapi v0.0.0
 	github.com/epistemer/i18n v0.3.1
@@ -32,7 +32,6 @@ require (
 require (
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
 	github.com/dprotaso/go-yit v0.0.0-20220510233725-9ba8df137936 // indirect
-	github.com/epistemer/auth/apikey v0.2.0 // indirect
 	github.com/epistemer/cfgx v0.2.0 // indirect
 	github.com/epistemer/errors v0.1.0 // indirect
 	github.com/epistemer/handlers/cmd v0.0.0 // indirect
