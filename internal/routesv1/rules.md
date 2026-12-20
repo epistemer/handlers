@@ -45,7 +45,7 @@ Route: required key, method, pattern, name, var, text, auth, view, search, param
   uint8 uint16 uint32 uint64 (the underlying type's width); `kind` segment or rest; `label` non-empty.
   (A9) Optional `from`: a non-empty string, the key of the param's source.
 
-Permission: required key, level. Optional `from` (a package name: a Go identifier, not `_`, not the document's own package name). Without `from`, required `var` (a Go identifier starting with `Perm`) and `text` (non-empty). With `from`, `var` and `text` must be absent; `level` verified or unverified.
+Permission: required key, level. Optional `from` (a package name: a Go identifier, not `_`, not the document's own package name; or `-`, a permission declared by Go code outside every routes package). Without `from`, required `var` (a Go identifier starting with `Perm`) and `text` (non-empty). With `from`, `var` and `text` must be absent; `level` verified or unverified.
 
 ## Rules across fields
 

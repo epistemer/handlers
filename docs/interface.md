@@ -189,6 +189,14 @@ func (h *H) Category(w http.ResponseWriter, r *http.Request, id int64) error {
   package declares nothing for it. The `permissions` generator and `vet`
   check that the package exists and declares it (§9); `gen` checks only
   its own file.
+- (A17) `<key> from -` says Go code outside every routes package declares
+  the permission (a business package's own `access.Permission`, which the
+  package's checks name too). The routes file records the key and level
+  with `from: "-"`, no `var` and no `text`; `gen`, `vet` and the
+  `permissions` generator declare nothing and look for no routes package.
+  The guard still refuses at start a key nothing declares (§11), and the
+  declaration's own level is the one it checks. `x-permission: <key> from -`
+  is the same in a spec.
 - (A7) Routes of one package that give a permission a text give the same
   one. A permission is declared or taken in a package, not both, and taken
   from one package only.
@@ -1054,3 +1062,4 @@ client SDK pipeline; a language server in the Claude Code plugin.
 - **A12** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F37, recurred in every part of I3): `handlers gen` no longer refuses a link to a builder of the package it is about to write, or an import of that package before it exists, which A6 made an error. `gen` writes only the route table, and the builders come after it from the routes generator, so it cannot check the link itself: `vet`, which runs after generation, and the compiler are the check. Every other type error still stops `gen`. Changes A6's refusal; `vet` and the language server keep A6's messages. See ADR 0009.
 - **A13** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F56, auth's A33 and `auth/apikey`): `authguard.New` takes options; `WithAPIKeys(keys, header, …)` admits a key on a permission route of the JSON surface (verify, scope and owner, never a session route, a page or a route with a window), `KeyFrom`, a per-client limit on wrong keys, `ErrTooManyKeys`, `ErrKeyUnavailable`, `ErrNeedsPerson`; `Guard.Check` may replace `*r` (§11.2). `authguard` requires auth v0.5.0 and `auth/apikey` v0.1.0. The window of A11 becomes `auth.Within` in the same module.
 - **A14** (2026-12-19, for authguard v0.7.0, Claude, under neozp D19 and epistemer's standing rule to take the default; asked for by zaynpay, whose groups are in `auth/accesspg`): `authguard.New` takes a `Permissions` interface, `Can` and `Check(ctx, id, p)`, in place of `*access.Access`, which satisfies it, so existing calls compile unchanged. `auth/accesspg`'s `Pooled` (auth A48) satisfies it too. A key is judged as `apikey.Key.Can` judges it (unrevoked, `Key.Grants(p)`, not a scoped permission, the owner holds it) through `Permissions.Check`; `authguard` requires `auth/apikey` v0.2.0. A typed nil `*access.Access` still panics. `handlers openapi` accepts a security scheme of `type: apiKey, in: header` beside HTTP bearer, since that is what `WithAPIKeys` reads; an API key in a query or a cookie, any other scheme, and an API key on an `x-auth: session` operation are errors. The old message `scheme "<s>" isn't http bearer` becomes `scheme "<s>" is neither http bearer nor an API key in a header`.
+- **A17** (2026-12-20, for v0.8.0, Claude, under neozp D19; found by zaynpay's R10): `//h:perm <key> from -` and `x-permission: <key> from -`, a permission declared by Go code outside every routes package. Without it a routes package whose permissions a business package also declares (as `access.Permission`) panicked at start with `access: permission "<k>" declared twice`, and the only ways out were to give up the `permissions` generator or to declare the permission in two places. §4.2, §5.2 and §9 state it.

@@ -3,6 +3,29 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-20 — A17: a permission declared outside the routes packages
+
+- **The bug (found by zaynpay's R10, which has staff pages over permissions
+  its business packages declare):** `access.Permission` panics on a key
+  declared twice, and the `permissions` generator declared every key a
+  routes package names. A routes package that names `staff.manage` while
+  `staff` declares it as well panicked at start. zaynpay's first answer was
+  to drop the generator, which loses typed permissions for the routes that
+  have no business declaration.
+- **How it got in:** A7's `from <package>` covered a permission shared
+  between two routes packages, and the design (ADR 0001) assumed the routes
+  packages are where permissions are declared. No example or test had a
+  package that declares a permission and a route that uses it, which is how
+  every real app that has a business layer is shaped.
+- **Why nothing caught it:** the shop example and the golden tests declare
+  every permission in a routes package; a duplicate shows only when both Go
+  packages are linked into one binary, which no test of the generators does.
+- **Fix:** `from -` (additive, neozp D19). Tested at the directive, in the
+  routes file (gen), in the generator, and `vet`; the generator test fails
+  without the jq change (checked). Not checked: a `from -` route whose level
+  disagrees with the Go declaration; the guard judges by the declaration.
+- Next: release v0.8.0 with zaynpay's use as the first consumer.
+
 ## 2026-12-20 — A14 review fixes
 
 - **Review (Gemini 4 Neon (High), 44,736 tokens, on zaynpay's list):** no
