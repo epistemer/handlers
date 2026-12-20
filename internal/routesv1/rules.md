@@ -21,7 +21,7 @@ the JSON path: `domain`, `package.name`, `routes[2].params[0].kind`,
   Optional `path`: the routes package's import path (non-empty, no spaces or backslashes, no
   leading or trailing `/`), by which another routes file's `permissionGo` imports one of its permissions.
 - `surface`: "html" or "json". Anything else: `unknown surface "x"` (fail closed).
-- (A17) `callers`: "sessions" or "keys"; required when surface is json, absent
+- (A18) `callers`: "sessions" or "keys"; required when surface is json, absent
   when html. Anything else: `unknown callers "x"`. A document whose callers
   are keys has no route with auth "session" and no `withinSeconds`: a key
   reaches only public and permission routes, and can't prove a person was

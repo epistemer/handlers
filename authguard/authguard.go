@@ -1,7 +1,7 @@
 // Package authguard adapts github.com/epistemer/auth and
 // github.com/epistemer/auth/access to handlers.Guard, for signed-in people:
 // staff on the dashboard, and anyone else an app signs in. It admits a
-// session and nothing else (A17). A program that calls with an API key comes
+// session and nothing else (A18). A program that calls with an API key comes
 // in through handlers/keyguard, a guard of its own, so a key never reaches
 // the permissions people hold through groups.
 package authguard
@@ -29,18 +29,18 @@ type guard struct {
 	perms     map[*access.Perm]bool // access.Permissions(), the declared ones
 }
 
-// Option configures New. (A17) It has none since WithAPIKeys moved to
+// Option configures New. (A18) It has none since WithAPIKeys moved to
 // handlers/keyguard; the type stays so a later option needs no new
 // signature.
 type Option func(*guard)
 
-// Callers implements handlers.SessionGuard (A17).
+// Callers implements handlers.SessionGuard (A18).
 func (g *guard) Callers() handlers.Sessions { return handlers.Sessions{} }
 
 // Permissions is what the guard asks of the store that says who holds a
 // permission (A14): a requirement for a session. auth/access's *Access is
 // one; an app that keeps its groups in PostgreSQL passes auth/accesspg's
-// Pooled. (A17) An API key's owner is no longer asked here: keys go through
+// Pooled. (A18) An API key's owner is no longer asked here: keys go through
 // handlers/keyguard and its own Permissions.
 type Permissions interface {
 	Can(p *access.Perm) auth.Requirement
@@ -147,7 +147,7 @@ func (g *guard) Prepare(rt handlers.Route) error {
 // own refusal error. Public routes fail closed with an error; unknown Auth
 // values panic per interface §12.2.
 //
-// (A17) An API key header is ignored: the request is judged by its session
+// (A18) An API key header is ignored: the request is judged by its session
 // alone.
 func (g *guard) Check(r *http.Request, rt handlers.Route) error {
 	switch rt.Auth {

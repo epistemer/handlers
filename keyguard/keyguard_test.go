@@ -123,7 +123,7 @@ func TestNewPanics(t *testing.T) {
 	assertPanics(t, "no clock", func() { keyguard.New(keys, &owners{}, "X-API-Key", keyguard.Clock(nil)) })
 }
 
-// A17: the guard serves what a key can reach and refuses the rest at
+// A18: the guard serves what a key can reach and refuses the rest at
 // registration, so a document that offers a session route, a page or a
 // fresh-proof window can't be mounted on it.
 func TestPrepare(t *testing.T) {

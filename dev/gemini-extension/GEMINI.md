@@ -30,7 +30,7 @@ Directives are `//h:<name>` or `//h:<name> <value>` (no space after `//`):
   permission at `Verified`).
 - `//h:perm <key>` — permission key (only when `auth` is default or `unverified`);
   `//h:perm <key> <text>` gives the permission its text;
-  `//h:perm <Name> from <package>` (v0.8.0) imports a permission declared
+  `//h:perm <Name> from <package>` (v0.9.0) imports a permission declared
   elsewhere: `<Name>` is an exported `*access.Perm` variable (a routes
   package's `PermOrdersRead`, or one business code declares) of a package the
   handler's file imports (blank if that is its only use); nothing may follow

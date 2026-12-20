@@ -1,5 +1,5 @@
 // Package keyguard is the handlers.Guard for programs that call an API with
-// a key (A17). It admits an API key and nothing else: no session, no page,
+// a key (A18). It admits an API key and nothing else: no session, no page,
 // no route that asks a person to prove who they are. A key's rights come
 // from its owner's own record, through Permissions, never from the groups
 // staff sign in with; staff and other people come in through authguard, a

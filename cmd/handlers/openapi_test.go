@@ -232,7 +232,7 @@ func TestOpenAPI72Rows(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A17: a document whose operations list a key is the keys' document.
+		// A18: a document whose operations list a key is the keys' document.
 		for _, want := range []string{`"auth": "permission"`, `"permission": "me.read"`, `"callers": "keys"`} {
 			if !strings.Contains(string(routes), want) {
 				t.Errorf("the generated routes lack %s:\n%s", want, routes)

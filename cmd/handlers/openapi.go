@@ -477,7 +477,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 	return doc, diags
 }
 
-// docCallers decides the one kind of caller a document serves (A17): its
+// docCallers decides the one kind of caller a document serves (A18): its
 // operations' schemes must all name sessions (HTTP bearer) or all name API
 // keys, since the routes package's Mount takes a guard that admits one kind.
 type docCallers struct {
@@ -845,7 +845,7 @@ func schemaTypeDesc(s *openapi3.Schema) string {
 
 // checkOpenAPISecurity checks an operation's security and its x-auth and
 // x-permission. caller is the kind of caller the operation's schemes name
-// (A17): "" for a public operation, "sessions" for HTTP bearer, "keys" for
+// (A18): "" for a public operation, "sessions" for HTTP bearer, "keys" for
 // an API key, and "both" when it lists one of each; the document's own
 // kind is decided from all of them.
 func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, addErr func(loc, msg string)) (auth string, pv directive.PermValue, hasXPerm bool, caller string) {

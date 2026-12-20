@@ -1,5 +1,5 @@
 // Package keyguardtest is the test every keyguard.Permissions store must
-// pass (A17, which takes over A16's shared store test). The guard asks the
+// pass (A18, which takes over A16's shared store test). The guard asks the
 // store one thing: does this key's owner hold this permission now. Run
 // checks that the store refuses what it must: a permission the owner
 // doesn't hold, an owner who holds nothing, no owner, a handle that isn't

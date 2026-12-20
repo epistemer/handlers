@@ -3,13 +3,13 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
-## 2026-12-20 — A17: one guard per kind of caller
+## 2026-12-20 — A18: one guard per kind of caller
 
 - **Decided by epistemer** (2026-12-20, "I agree with option 1"): each kind
   of caller has its own guard. zp kept its API and its dashboard apart;
   zaynpay's rebuild plan had put API keys through the dashboard's guard and
   its staff groups without asking (postmortem in zaynpay's docs/status.md, 2026-12-20).
-- **Landed** (pull request, stacked on v0.8.0's A15): `handlers.SessionGuard`
+- **Landed** (pull request, stacked on v0.9.0's A15): `handlers.SessionGuard`
   and `handlers.KeyGuard`; `authguard` admits sessions only; the new
   `keyguard` module admits API keys only, judged by the owner's own record;
   `keyguardtest` in place of the draft A16 (pull request 49, closed);
@@ -21,10 +21,52 @@ taken for you, what's next, and what's waiting on you.
   `sessions`; `keyguard` refuses `Authorization` and `Cookie` as its header
   and answers a permission route with no key `ErrNoKey` (401); the
   `handlerstest` wrappers take any guard.
-- **Release:** with A15 as v0.8.0: root `v0.8.0`, then `authguard/v0.8.0`,
-  `openapi/v0.8.0`, `cmd/v0.8.0` and `keyguard/v0.1.0`.
+- **Release:** with A15 as v0.9.0: root `v0.9.0`, then `authguard/v0.9.0`,
+  `openapi/v0.9.0`, `cmd/v0.9.0` and `keyguard/v0.1.0`.
 - **Review:** waiting for the other model family (zaynpay's review list).
 - **Waiting on epistemer:** nothing.
+
+## 2026-12-20 — A15 moves to v0.9.0, and retires A17's `from -`
+
+- **What happened:** v0.8.0 shipped A17 (`<key> from -`) while A15, which
+  replaces every string-key `from` with the typed import, was in review.
+  A15 is now v0.9.0.
+- **Decided for you (defaults), on your 2026-12-16 "Use one form":** `from -`
+  is retired with the other string-key forms. The case it fixed, a
+  permission business code declares, is A15's `//h:perm <Name> from
+  <package>`: the route carries the business package's own `*access.Perm`
+  and the `permissions` generator declares nothing for it, so the start-up
+  panic A17 fixed can't come back (the toy shop's `CancelOrders from shop`
+  is that shape, linked into one binary). `from -` fails with
+  `write "h:perm PermOrdersRead from <package>", with the package that
+  declares it`; v0.8.0's two `from -` gen tests became one retirement test.
+- **Next:** the cross-model review, then v0.9.0 and the nested modules'
+  bump. zaynpay's R10 moves its `from -` lines to the typed import when it
+  takes v0.9.0.
+- **Waiting on you:** nothing.
+
+## 2026-12-20 — A17: a permission declared outside the routes packages
+
+- **The bug (found by zaynpay's R10, which has staff pages over permissions
+  its business packages declare):** `access.Permission` panics on a key
+  declared twice, and the `permissions` generator declared every key a
+  routes package names. A routes package that names `staff.manage` while
+  `staff` declares it as well panicked at start. zaynpay's first answer was
+  to drop the generator, which loses typed permissions for the routes that
+  have no business declaration.
+- **How it got in:** A7's `from <package>` covered a permission shared
+  between two routes packages, and the design (ADR 0001) assumed the routes
+  packages are where permissions are declared. No example or test had a
+  package that declares a permission and a route that uses it, which is how
+  every real app that has a business layer is shaped.
+- **Why nothing caught it:** the shop example and the golden tests declare
+  every permission in a routes package; a duplicate shows only when both Go
+  packages are linked into one binary, which no test of the generators does.
+- **Fix:** `from -` (additive, neozp D19). Tested at the directive, in the
+  routes file (gen), in the generator, and `vet`; the generator test fails
+  without the jq change (checked). Not checked: a `from -` route whose level
+  disagrees with the Go declaration; the guard judges by the declaration.
+- Next: release v0.8.0 with zaynpay's use as the first consumer.
 
 ## 2026-12-20 — A14 review fixes
 
@@ -72,14 +114,14 @@ taken for you, what's next, and what's waiting on you.
 - **Release:** `authguard/v0.7.0` and `cmd/v0.7.0` once merged.
 - **Waiting on epistemer:** nothing.
 
-## 2026-12-16 — v0.8.0 (in review; was v0.7.0 until v0.7.0 shipped A14 alone on 2026-12-20): one way to import a permission
+## 2026-12-16 — v0.9.0 (in review; was v0.7.0, then v0.8.0, until those shipped A14 and A17): one way to import a permission
 
 - **Asked by you:** importing a permission has one form,
   `//h:perm <Name> from <package>`, where `<package>` is any Go package the
   handler's file imports (a routes package or business code) and `<Name>` its
   exported permission variable, so a missing one fails the build; drop the
   string-key `<key> from <package>` and the bare `<package>.<Name>` forms as a
-  breaking change in v0.8.0.
+  breaking change in v0.9.0.
 - **Landed** (same pull request): the parser, `gen`, `vet`, the language
   server, `openapi`, the `routes/v1` schema and rules, the routes and
   permissions generators, the docs, the skill and the extension notes, and
@@ -99,7 +141,7 @@ taken for you, what's next, and what's waiting on you.
 - **Next:** the cross-model review, then the tags.
 - **Waiting on you:** the review on your computer, then the tags.
 
-## 2026-12-16 — v0.8.0 (in review): the route table carries the permission
+## 2026-12-16 — v0.9.0 (in review): the route table carries the permission
 
 - **Asked by you:** handlers that each get their own typed permission by
   default, with directives only to share one, opt out, or import one already

@@ -24,7 +24,7 @@ type routesDoc struct {
 	Source      string     `json:"source"`
 	Package     packageDoc `json:"package"`
 	Surface     string     `json:"surface"`
-	Callers     string     `json:"callers,omitempty"` // A17: json only
+	Callers     string     `json:"callers,omitempty"` // A18: json only
 	Prefix      string     `json:"prefix"`
 	Routes      []routeDoc `json:"routes"`
 	Permissions []permDoc  `json:"permissions"`
@@ -669,7 +669,7 @@ func compareBaseline(baseBytes []byte, baseLabel, filePosPath string, newDoc rou
 	}
 
 	for _, p := range oldDoc.Permissions {
-		// An entry with no var is a pre-v0.8.0 "from" entry: a permission
+		// An entry with no var is a pre-v0.9.0 "from" entry: a permission
 		// the package took from another, whose grants are that package's.
 		if p.Var == "" {
 			continue

@@ -213,6 +213,14 @@ func ParsePerm(s, prefix string) (PermValue, string) {
 		if len(fields) == 3 {
 			pkg = fields[2]
 		}
+		if pkg == "-" {
+			// v0.8.0's "from -" (A17) named a key declared outside the routes
+			// packages; the typed import replaces it (one form, v0.9.0).
+			if prefix == "h:perm" {
+				return PermValue{}, fmt.Sprintf("h:perm %s from -: import the permission by the Go variable that declares it: write \"h:perm %s from <package>\", with the package that declares it", first, permGoName(first))
+			}
+			return PermValue{}, fmt.Sprintf("%s %s from -: import the permission by the Go variable that declares it: write \"%s from <import path>\", with the package that declares it", prefix, first, permGoName(first))
+		}
 		if prefix == "h:perm" {
 			return PermValue{}, fmt.Sprintf("h:perm %s from %s: import the permission by its Go variable: write \"h:perm %s from %s\"", first, pkg, permGoName(first), pkg)
 		}

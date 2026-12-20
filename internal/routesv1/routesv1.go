@@ -119,7 +119,7 @@ func Check(v any) error {
 	}
 
 	// callers: required when surface is json, "sessions" or "keys"; absent
-	// when html (A17).
+	// when html (A18).
 	callers := ""
 	if raw, ok := obj["callers"]; ok {
 		if surface == "html" {
@@ -1038,7 +1038,7 @@ func checkSources(routes []any, add func(loc, msg string)) {
 	}
 }
 
-// checkKeyRoute holds a route of a document whose callers are keys (A17) to
+// checkKeyRoute holds a route of a document whose callers are keys (A18) to
 // what a key can reach: a public route or a permission route with no
 // fresh-proof window.
 func checkKeyRoute(loc string, r map[string]any, add func(loc, msg string)) {

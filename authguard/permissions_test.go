@@ -42,7 +42,7 @@ func (r heldReq) Check(ctx context.Context, s *auth.Session) error {
 
 func (h held) Can(p *access.Perm) auth.Requirement { return heldReq{h, p} }
 
-// A14: the guard asks any Permissions for a session. (A17) An API key is
+// A14: the guard asks any Permissions for a session. (A18) An API key is
 // ignored: a key's request is judged by its session alone, so a key with
 // no session is refused as no session, and a key never reaches the store.
 func TestAnotherPermissionStore(t *testing.T) {

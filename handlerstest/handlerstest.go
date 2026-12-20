@@ -104,14 +104,14 @@ func (g Guard) Admit(*http.Request) (func(handlers.Route) bool, error) {
 }
 
 // SessionGuard makes any guard, the fake Guard (or a *Guard a test changes
-// as it goes) included, a handlers.SessionGuard (A17), for a routes package
+// as it goes) included, a handlers.SessionGuard (A18), for a routes package
 // generated from an OpenAPI document whose operations list a bearer scheme.
 type SessionGuard struct{ handlers.Guard }
 
 // Callers implements handlers.SessionGuard.
 func (SessionGuard) Callers() handlers.Sessions { return handlers.Sessions{} }
 
-// KeyGuard makes any guard a handlers.KeyGuard (A17), for a routes package
+// KeyGuard makes any guard a handlers.KeyGuard (A18), for a routes package
 // generated from an OpenAPI document whose operations list an API key. With
 // the fake Guard, its Session field stands for a valid key: the fake admits
 // what Guard admits.
