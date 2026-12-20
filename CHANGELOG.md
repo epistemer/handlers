@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] - v0.9.0
+## [Unreleased]
+
+## [v0.9.0] - 2026-12-21
 
 Decided by epistemer on 2026-12-16. The design is
 [ADR 0010](docs/adr/0010-typed-route-permissions.md).
@@ -27,7 +29,8 @@ in the same release: `authguard/v0.9.0`, `cmd/v0.9.0` and the new
   perms, header, …)` returns a `handlers.KeyGuard` that admits API keys
   only, judged by the key's scopes and `keyguard.Permissions.Check`, the
   owner's own record; `Limit`, `Client`, `Clock`, `KeyFrom`, `ErrNoKey`
-  (401), `ErrTooManyKeys` (429), `ErrUnavailable` (503). `Prepare` refuses
+  (401), `ErrBothCredentials` (400: a session and a key together),
+  `ErrTooManyKeys` (429), `ErrUnavailable` (503). `Prepare` refuses
   a session route, a page and a fresh-proof window.
 - **Added:** `keyguard/keyguardtest.Run`, the test every key permission
   store passes (in place of the draft A16 shared test).
