@@ -3,7 +3,7 @@ module github.com/epistemer/handlers/cmd
 go 1.26.0
 
 require (
-	github.com/epistemer/handlers v0.6.1-0.20261216134356-e8c8ba9c68b3
+	github.com/epistemer/handlers v0.7.1-0.20261220114120-a188f11af466
 	github.com/getkin/kin-openapi v0.153.0
 	golang.org/x/tools v0.53.0
 )
