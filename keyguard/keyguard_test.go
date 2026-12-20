@@ -15,6 +15,7 @@ import (
 	"github.com/epistemer/auth"
 	"github.com/epistemer/auth/access"
 	"github.com/epistemer/auth/apikey"
+	"github.com/epistemer/auth/authtest"
 	"github.com/epistemer/errors"
 	"github.com/epistemer/handlers"
 	"github.com/epistemer/i18n"
@@ -371,10 +372,12 @@ func TestConcurrentWrongKeysAreBounded(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if codes[code(apikey.ErrInvalid)] > 5 {
+	// A burst may have the limit twice over being looked at at once (valid
+	// concurrent calls from one address mustn't be refused), no more.
+	if codes[code(apikey.ErrInvalid)] > 10 {
 		t.Errorf("%d wrong keys were looked at with a limit of 5 (%v)", codes[code(apikey.ErrInvalid)], codes)
 	}
-	if codes[code(keyguard.ErrTooManyKeys)] < 95 {
+	if codes[code(keyguard.ErrTooManyKeys)] < 90 {
 		t.Errorf("only %d of 100 were refused as too many (%v)", codes[code(keyguard.ErrTooManyKeys)], codes)
 	}
 }
@@ -489,5 +492,137 @@ func TestGuardRefusesATypedNilOfAnotherPermType(t *testing.T) {
 	rt := handlers.Route{Key: "n", Method: "GET", Prefix: "/x", Pattern: "/n", Surface: handlers.JSON, Auth: handlers.Permission, Permission: (*nilKey)(nil), Label: lbl}
 	if err := g.Prepare(rt); err == nil {
 		t.Fatal("Prepare took a typed nil permission")
+	}
+}
+
+// Valid calls in flight from one address aren't wrong keys: a partner behind
+// one address with more concurrent calls than the limit is not refused.
+// Review of A18: reserve counted the calls being looked at as wrong tries.
+func TestConcurrentValidKeysAreNotRefused(t *testing.T) {
+	keys, _ := newKeys(t)
+	store := &owners{held: map[auth.UserID]map[*access.Perm]bool{}}
+	store.set("u1", permOrdersManage, true)
+	_, secret, err := keys.CreateFor(context.Background(), "u1", "partner", []*access.Perm{permOrdersManage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := keyguard.New(keys, store, "X-API-Key", keyguard.Limit(10, time.Minute))
+	rt := handlers.Route{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	refused := 0
+	for i := 0; i < 19; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest("GET", "https://shop.example/api/orders", nil)
+			req.RemoteAddr = "192.0.2.60:1"
+			req.Header.Set("X-API-Key", secret)
+			if err := g.Check(req, rt); err != nil {
+				mu.Lock()
+				refused++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if refused != 0 {
+		t.Errorf("%d of 19 concurrent calls with a valid key were refused", refused)
+	}
+}
+
+// A request carrying a session and a key is refused: it would be judged as
+// the key's while the handler saw the session's user (A13, dropped by A18).
+func TestASessionAndAKeyTogetherAreRefused(t *testing.T) {
+	keys, _ := newKeys(t)
+	store := &owners{held: map[auth.UserID]map[*access.Perm]bool{}}
+	store.set("u1", permOrdersManage, true)
+	_, secret, err := keys.CreateFor(context.Background(), "u1", "partner", []*access.Perm{permOrdersManage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := keyguard.New(keys, store, "X-API-Key")
+	rt := handlers.Route{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl}
+
+	kit := authtest.New(t, auth.WithPolicy(func(context.Context, auth.User) auth.Policy { return auth.Policy{AllowUnverified: true} }))
+	kit.AddUser("sara", auth.User{ID: "u2", Name: "sara"}, "sara@toyshop.example")
+	pw := "orange tiger juggles 47 lamps"
+	if err := kit.Auth.SetPassword(context.Background(), "u2", pw); err != nil {
+		t.Fatal(err)
+	}
+	f, err := kit.Auth.SignIn(context.Background(), "sara", auth.Cookie())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err = kit.Auth.Prove(context.Background(), f.Token, auth.Password(pw)); err != nil {
+		t.Fatal(err)
+	}
+	res, err := kit.Auth.Finish(context.Background(), f.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	res.Write(rec)
+	var cookie *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "__Host-session" {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("no session cookie")
+	}
+
+	var checked error
+	var admitted bool
+	handler := kit.Auth.Load(auth.Cookie())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		checked = g.Check(r, rt)
+		admit, _ := g.Admit(r)
+		admitted = admit(rt)
+	}))
+	call := func(withSession bool) {
+		req := httptest.NewRequest("GET", "https://shop.example/api/orders", nil)
+		req.Header.Set("X-API-Key", secret)
+		if withSession {
+			req.AddCookie(cookie)
+		}
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	call(false)
+	if checked != nil || !admitted {
+		t.Fatalf("a key alone: check %v, admit %v", checked, admitted)
+	}
+	call(true)
+	if code(checked) != code(keyguard.ErrBothCredentials) || admitted {
+		t.Fatalf("a key and a session: check %v, admit %v", checked, admitted)
+	}
+}
+
+// A key one keyguard admitted doesn't answer for another keyguard's Admit:
+// the other's store never judged it.
+func TestAnotherGuardsKeyDoesNotAnswerAdmit(t *testing.T) {
+	keysA, _ := newKeys(t)
+	keysB, _ := newKeys(t)
+	store := &owners{held: map[auth.UserID]map[*access.Perm]bool{}}
+	store.set("u1", permOrdersManage, true)
+	_, secret, err := keysA.CreateFor(context.Background(), "u1", "device", []*access.Perm{permOrdersManage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ga := keyguard.New(keysA, store, "X-API-Key")
+	gb := keyguard.New(keysB, store, "X-API-Key")
+	rt := handlers.Route{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl}
+	req := httptest.NewRequest("GET", "https://shop.example/api/orders", nil)
+	req.Header.Set("X-API-Key", secret)
+	if err := ga.Check(req, rt); err != nil {
+		t.Fatal(err)
+	}
+	admit, _ := gb.Admit(req)
+	if admit(rt) {
+		t.Fatal("a key from another guard's store was admitted")
+	}
+	admitA, _ := ga.Admit(req)
+	if !admitA(rt) {
+		t.Fatal("the guard's own key wasn't admitted")
 	}
 }

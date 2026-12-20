@@ -33,6 +33,11 @@ var (
 	// ErrNoKey is returned for a request to a permission route that carries
 	// no API key (401).
 	ErrNoKey = errs.Key("errors.keyguard.no_key", "this route needs an API key", errs.Unauthenticated)
+	// ErrBothCredentials is returned for a request that carries a session
+	// and an API key: it would be judged as the key's while the handler saw
+	// the session's user (400). authguard's A13 refused it, and a service
+	// that loads sessions in front of one mux still needs it.
+	ErrBothCredentials = errs.Key("errors.keyguard.both_credentials", "send a session or an API key, not both", errs.Invalid)
 	// ErrTooManyKeys is returned for a client that has sent too many wrong
 	// API keys lately (429).
 	ErrTooManyKeys = errs.Key("errors.keyguard.too_many_keys", "too many wrong API keys; try again later", errs.RateLimited)
@@ -74,8 +79,17 @@ type guard struct {
 
 type window struct {
 	start time.Time
-	fails int
+	fails int // wrong keys, which block the client at the limit
+	// pending are the keys being looked at now. They count toward a burst
+	// bound of burst times the limit, not toward the limit itself: a client
+	// with many valid calls in flight is not a client with wrong keys.
+	pending int
 }
+
+// burst is how many times the limit of wrong keys a client may have being
+// looked at at once, so a flood of concurrent guesses is bounded without
+// refusing valid concurrent calls from one address.
+const burst = 2
 
 // Option configures New.
 type Option func(*guard)
@@ -255,6 +269,9 @@ func (g *guard) Check(r *http.Request, rt handlers.Route) error {
 	if len(r.Header.Values(g.header)) == 0 {
 		return ErrNoKey
 	}
+	if _, ok := auth.From(r.Context()); ok {
+		return ErrBothCredentials
+	}
 	key, err := g.verify(r, true)
 	if err != nil {
 		return err
@@ -265,7 +282,7 @@ func (g *guard) Check(r *http.Request, rt handlers.Route) error {
 	if err := g.store.Used(r.Context(), key); err != nil {
 		slog.Default().Warn("keyguard: recording an API key's use", "err", err)
 	}
-	*r = *r.WithContext(context.WithValue(r.Context(), keyCtx{}, key))
+	*r = *r.WithContext(context.WithValue(r.Context(), keyCtx{}, admitted{by: g, key: key}))
 	return nil
 }
 
@@ -281,7 +298,8 @@ func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 	}
 	ctx := r.Context()
 	surrogate := r.Clone(ctx)
-	hasKey := len(surrogate.Header.Values(g.header)) > 0
+	_, hasSession := auth.From(ctx)
+	hasKey := len(surrogate.Header.Values(g.header)) > 0 && !hasSession
 	var (
 		once sync.Once
 		key  apikey.Key
@@ -302,8 +320,10 @@ func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 			return false
 		}
 		once.Do(func() {
-			if kk, found := KeyFrom(ctx); found {
-				key, ok = kk, true
+			// Only a key this guard admitted answers for it: another
+			// keyguard's key was judged by another store.
+			if a, found := ctx.Value(keyCtx{}).(admitted); found && a.by == g {
+				key, ok = a.key, true
 				return
 			}
 			var err error
@@ -318,15 +338,21 @@ func (g *guard) Admit(r *http.Request) (func(handlers.Route) bool, error) {
 	}, nil
 }
 
-// keyCtx carries the key a request was admitted with.
+// keyCtx carries the key a request was admitted with, and the guard that
+// admitted it.
 type keyCtx struct{}
+
+type admitted struct {
+	by  *guard
+	key apikey.Key
+}
 
 // KeyFrom returns the API key a request was admitted with: its owner is the
 // one the key acts for. False for a request that wasn't admitted by a
 // keyguard.
 func KeyFrom(ctx context.Context) (apikey.Key, bool) {
-	k, ok := ctx.Value(keyCtx{}).(apikey.Key)
-	return k, ok
+	a, ok := ctx.Value(keyCtx{}).(admitted)
+	return a.key, ok
 }
 
 // can asks whether key may use p; its error is what to answer: an
@@ -392,12 +418,14 @@ func (g *guard) presented(r *http.Request) string {
 	return strings.TrimSpace(vals[0])
 }
 
-// reserve counts a try against the client before its key is looked at, so
-// a burst of concurrent requests can't all pass a limit the first of them
-// hasn't reached yet. It returns false when the client is out of tries.
-func (g *guard) reserve(r *http.Request) bool {
+// reserve takes a place for a key being looked at, before it is, so a burst
+// of concurrent guesses can't all pass a limit the first of them hasn't
+// reached yet. It returns false when the client is out of tries or has
+// too many keys being looked at. The window is what settle takes the place
+// back from: a window that has ended since is not the client's new one.
+func (g *guard) reserve(r *http.Request) (*window, bool) {
 	if g.limit <= 0 {
-		return true
+		return nil, true
 	}
 	c, now := g.client(r), g.now()
 	g.mu.Lock()
@@ -408,24 +436,26 @@ func (g *guard) reserve(r *http.Request) bool {
 		w = &window{start: now}
 		g.tries[c] = w
 	}
-	if w.fails >= g.limit {
-		return false
+	if w.fails >= g.limit || w.fails+w.pending >= g.limit*burst {
+		return nil, false
 	}
-	w.fails++
-	return true
+	w.pending++
+	return w, true
 }
 
-// release gives a try back: the key was right, or the store was down, which
-// isn't the client's wrong key.
-func (g *guard) release(r *http.Request) {
-	if g.limit <= 0 {
+// settle ends a looked-at key: wrong counts it against the client; a right
+// key, or a store that was down, which isn't the client's wrong key, doesn't.
+func (g *guard) settle(w *window, wrong bool) {
+	if w == nil {
 		return
 	}
-	c := g.client(r)
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if w := g.tries[c]; w != nil && w.fails > 0 {
-		w.fails--
+	if w.pending > 0 {
+		w.pending--
+	}
+	if wrong {
+		w.fails++
 	}
 }
 
@@ -470,8 +500,10 @@ func (g *guard) forget(now time.Time) {
 // verify reads the request's key; its error is what to answer. count is
 // false for Admit, which answers a question and counts no try.
 func (g *guard) verify(r *http.Request, count bool) (apikey.Key, error) {
+	var w *window
 	if count {
-		if !g.reserve(r) {
+		var ok bool
+		if w, ok = g.reserve(r); !ok {
 			return apikey.Key{}, ErrTooManyKeys
 		}
 	} else if g.blocked(r) {
@@ -480,16 +512,13 @@ func (g *guard) verify(r *http.Request, count bool) (apikey.Key, error) {
 	key, err := g.store.Verify(r.Context(), g.presented(r))
 	switch {
 	case err == nil:
-		if count {
-			g.release(r)
-		}
+		g.settle(w, false)
 		return key, nil
 	case errors.Is(err, apikey.ErrInvalid):
-		return apikey.Key{}, apikey.ErrInvalid // the try stays counted
+		g.settle(w, true) // the try stays counted
+		return apikey.Key{}, apikey.ErrInvalid
 	default:
-		if count {
-			g.release(r)
-		}
+		g.settle(w, false)
 		if r.Context().Err() == nil {
 			slog.Default().Error("keyguard: verifying an API key", "err", err)
 		}
