@@ -189,6 +189,12 @@ generators:
       | if $dup != null then
           error("permission \"\($dup[0].key)\" is in \($dup[0].dir) and \($dup[1].dir); declare it in one and take it from there with \"from <package>\"")
         else . end
+      | ([ $docs[] | .package.dir as $dir | .permissions[]? | select(.from == "-") | {key: .key, dir: $dir} ] as $outside
+         | [ $docs[] | .package.dir as $dir | .permissions[]? | select(.from == null or .from == "") | {key: .key, dir: $dir} ] as $decl
+         | [ $outside[] | . as $o | $decl[] | select(.key == $o.key) | {key: $o.key, taking: $o.dir, declaring: .dir} ] | first // null) as $both
+      | if $both != null then
+          error("permission \"\($both.key)\" in \($both.taking) is taken from outside with \"from -\", and \($both.declaring) declares it; take it from there with \"from <package>\"")
+        else . end
       | check_refs($docs)
       | $docs[]
       | . as $doc

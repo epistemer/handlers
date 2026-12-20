@@ -324,7 +324,16 @@ func crossVet(modRoot string, vetted []vettedPkg, baselineRef string) ([]directi
 
 	for _, tp := range allTakenPerms {
 		if tp.fromPkg == directive.ExternalPerm {
-			continue // declared by Go code outside the routes packages
+			// Declared by Go code outside the routes packages: a routes
+			// package declaring the key too would make two declarations.
+			if first, ok := seenPerms[tp.permKey]; ok {
+				diags = append(diags, directive.Diagnostic{
+					Pos:      tp.pos,
+					Severity: directive.Error,
+					Message:  fmt.Sprintf("permission %q in %s is taken from outside with \"from -\", and %s declares it; take it from there with \"from <package>\"", tp.permKey, tp.takingDir, first.pkgDir),
+				})
+			}
+			continue
 		}
 		var targets []crossPackage
 		for _, cp := range allPackages {
@@ -473,7 +482,7 @@ func countCommittedTakingRoutes(modRoot, skipSource, skipOutRel, fromPkg string)
 			}
 			takenPerms := make(map[string]bool)
 			for _, perm := range doc.Permissions {
-				if perm.From != "" && (fromPkg == "" || perm.From == fromPkg) {
+				if perm.From != "" && perm.From != directive.ExternalPerm && (fromPkg == "" || perm.From == fromPkg) {
 					takenPerms[perm.Key] = true
 				}
 			}

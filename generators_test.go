@@ -369,6 +369,19 @@ func TestPermissionsA7TakenCases(t *testing.T) {
 		}
 	})
 
+	t.Run("declared_outside_and_in_a_routes_package", func(t *testing.T) {
+		tmp := t.TempDir()
+		pDecl := writeDoc(t, tmp, "internal/api", "apiroutes", "api.list", "orders.read", "", "verified")
+		pOut := writeDoc(t, tmp, "internal/admin", "adminroutes", "admin.list", "orders.read", "-", "verified")
+		got := renderFails(t, func(tb testing.TB) {
+			genxtest.Render(tb, ".", "permissions", genxtest.Input{Path: pDecl}, genxtest.Input{Path: pOut})
+		})
+		want := `permission "orders.read" in internal/admin is taken from outside with "from -", and internal/api declares it`
+		if !strings.Contains(got, want) {
+			t.Fatalf("error = %q, want substring %q", got, want)
+		}
+	})
+
 	t.Run("no_routes_package", func(t *testing.T) {
 		tmp := t.TempDir()
 		pTaken := writeDoc(t, tmp, "internal/admin", "adminroutes", "admin.list", "orders.read", "missingpkg", "verified")
