@@ -298,6 +298,8 @@ for level, msg := range fl.Messages(ctx) { /* toast(level, msg.T(ctx)) */ }
 ```go
 guard := authguard.New(a, ac) // github.com/epistemer/handlers/authguard
 // With API keys (v0.6.0, A13), on the JSON API: authguard.New(a, ac, authguard.WithAPIKeys(keys, "X-API-Key"))
+// v0.7.0 (A14): `ac` is any authguard.Permissions (Can, Check): *access.Access,
+// or accesspg's Pooled (permissions held in PostgreSQL, `ac.Pooled()`).
 adminMux := http.NewServeMux()
 adminroutes.Register(adminMux, adminH, guard, handlers.WithErrors(admin.ErrorPage))
 root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
@@ -324,18 +326,8 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   committed routes file, or `<package>routes` before its first `gen`. Nothing is generated for a reference, and a binary that
   mounts the taking package must link the declaring one, or `Register`
   panics with authguard's `permission "<p>" isn't declared`.
-- `authguard.New(a, ac)` panics if `a` or `ac` is nil. `Prepare` fails if
+- `authguard.New(a, ac)` panics if `a` or `ac` is nil, a typed nil included. `Prepare` fails if
   any `Permission` route's key is not declared in `access.Permissions()`.
-- **`ac` is any `authguard.Permissions`** (`Can`, `Check`; authguard v0.7.0,
-  A14): `auth/access`'s `*Access`, or, when the groups live in PostgreSQL,
-  `auth/accesspg`'s `ac.Pooled()` (accesspg v0.2.0). API keys are judged
-  through the same store: the key's scopes grant the permission and its
-  owner holds it there.
-- **An API's keys in the spec** (cmd v0.7.0, A14): declare
-  `apiKey: {type: apiKey, in: header, name: X-API-Key}` under
-  `securitySchemes` and name it in `security`, on permission operations only.
-  `handlers openapi` refuses an API key in a query or cookie, and one on an
-  `x-auth: session` operation.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, and refuses `Public`. Refusals (`ErrNoSession` 401,
   `ErrNotVerified`/`ErrStale`/`ErrForbidden` 403) flow to the error writer.
@@ -439,7 +431,11 @@ link. ui's `ui/palette` does all of this for a command palette.
 - `go tool handlers lsp`: syntax diagnostics on open/change, syntax + type
   pass on save (with vet's context: the routes package and the other packages' taking routes, read on open and save; from v0.5.2), completion (`//h:`, values, handler params, `from`/`label`
   and route keys after `from`), hover, go-to-definition on `from`'s key, UTF-8/UTF-16 position negotiation.
-- `dev/vscode`: VS Code client for `handlers lsp` + TextMate grammar.
+- `dev/vscode`: VS Code client for `handlers lsp` + TextMate grammar (`from`
+  and `label` as keywords). It starts the server for a Go file's own module:
+  `go tool handlers lsp` when that `go.mod` declares the tool, else `handlers`
+  on PATH, else it stays off with one line in its output channel (0.2.0;
+  0.1.0 ran the default in the first workspace folder and crash-looped).
 - `dev/claude-plugin`: `PostToolUse` hook (`handlers vet -hook`) + this skill
   (`handlers@epistemer-handlers`).
 - `dev/gemini-extension`: `AfterTool` hook (`handlers vet -hook`) + `GEMINI.md`.
@@ -485,7 +481,11 @@ link. ui's `ui/palette` does all of this for a command palette.
   ten wrong keys from one client (`authguard.KeyLimit`, `KeyClient` behind a
   proxy), 503 when the store is down; the handler reads
   `authguard.KeyFrom(r.Context())`. A key never reaches a session route or a
-  page. `handlerstest.Guard` has `ProofAge` and `ErrStale` to test a window.
+  page. In the spec (v0.7.0, A14) the key is `type: apiKey, in: header`
+  beside HTTP bearer; `handlers openapi` refuses a requirement naming two
+  schemes together, a header named `Authorization`, `Cookie` or empty, two
+  key header names, a key with `x-within`, and a key on an `x-auth: session`
+  operation. `handlerstest.Guard` has `ProofAge` and `ErrStale` to test a window.
 - **A second surface in one app** (Confab's speaker portal, findings F48):
   a second routes package (`-prefix /portal`, its own handler type and
   `genx.yaml` producer, its own `Register` on its own mux behind the same
