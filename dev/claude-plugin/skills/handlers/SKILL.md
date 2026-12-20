@@ -58,7 +58,7 @@ func (h *H) Order(w http.ResponseWriter, r *http.Request, id ids.OrderID) error
 | `path` | starts `/`, no trailing `/` (unless `/`), `{name}` and trailing `{name...}`, no `{$}` | required |
 | `desc` | non-empty text | readable `key`, with warning |
 | `auth` | `public`, `session`, `unverified` | route's permission at `Verified` |
-| `perm` | `<key>`, `<key> <text>` (the permission's text), or `<Name> from <package>` (v0.8.0: imports an exported `*access.Perm` declared elsewhere); only when `auth` is default or `unverified` | route's `key` |
+| `perm` | `<key>`, `<key> <text>` (the permission's text), or `<Name> from <package>` (v0.9.0: imports an exported `*access.Perm` declared elsewhere); only when `auth` is default or `unverified` | route's `key` |
 | `view` | none, or `true`; GET only | off (`false`) |
 | `search` | none, or `true`; GET only | off (`false`) |
 | `body` | `^[1-9][0-9]*(B\|KiB\|MiB\|GiB)$` (`512KiB`, `20MiB`, fits in `int64`, not on `GET`) | registration's `WithMaxBody` |
@@ -310,7 +310,7 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   the same. Without it: the route's text when one route of the declaring
   package uses it, else the readable key. Give shared permissions a text:
   it's what an admin sees when granting.
-- **Importing a permission declared elsewhere** (v0.8.0, A15): one form,
+- **Importing a permission declared elsewhere** (v0.9.0, A15): one form,
   `//h:perm <Name> from <package>`. `<Name>` is an exported `*access.Perm`
   variable and `<package>` the name the handler's file imports its package
   by: another routes package (`//h:perm PermOrdersRead from apiroutes`) or
@@ -329,7 +329,7 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   v0.4.0 `<key> from <package>` and the `<package>.<Name>` forms are
   retired, and their errors give the line to write
   (`write "h:perm PermOrdersRead from apiroutes"`).
-- **The route table carries the permission itself** (v0.8.0, A15):
+- **The route table carries the permission itself** (v0.9.0, A15):
   `Route.Permission` is a `handlers.Perm` (`Key() string`), the generated
   `Perm<Key>` variable or the imported one (`apiroutes.PermOrdersRead`,
   `shop.CancelOrders`), so grants, checks and routes meet at one Go value.
@@ -437,7 +437,7 @@ link. ui's `ui/palette` does all of this for a command palette.
 ## Testing
 
 - `handlerstest.Guard{Session: true, Granted: map[handlers.Perm]bool{adminroutes.PermOrdersManage: true}}`
-  (v0.8.0: keyed by the permission value; `handlerstest.Perm("k")` makes one
+  (v0.9.0: keyed by the permission value; `handlerstest.Perm("k")` makes one
   for a table without auth)
   is a fake `handlers.Guard` returning `handlerstest.ErrNoSession` (401) or
   `handlerstest.ErrForbidden` (403).

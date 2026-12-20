@@ -454,6 +454,17 @@ func TestParsePerm(t *testing.T) {
 			prefix: "h:perm",
 			errMsg: `h:perm orders.manage from <package>: import the permission by its Go variable: write "h:perm PermOrdersManage from <package>"`,
 		},
+		// v0.8.0's "from -" (A17) is retired by the typed import (v0.9.0).
+		{
+			in:     "orders.read from -",
+			prefix: "h:perm",
+			errMsg: `h:perm orders.read from -: import the permission by the Go variable that declares it: write "h:perm PermOrdersRead from <package>", with the package that declares it`,
+		},
+		{
+			in:     "orders.read from -",
+			prefix: "x-permission",
+			errMsg: `x-permission orders.read from -: import the permission by the Go variable that declares it: write "PermOrdersRead from <import path>", with the package that declares it`,
+		},
 		{
 			in:     "orders.manage from apiroutes",
 			prefix: "x-permission",

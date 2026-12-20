@@ -717,3 +717,35 @@ func (h *H) Order(w http.ResponseWriter, r *http.Request, id int64) error { retu
 		}
 	})
 }
+
+// v0.8.0's "from -" (A17) named a permission declared outside the routes
+// packages by its key. v0.9.0 keeps one form, the typed import, so vet
+// refuses "from -" and names the line to write.
+func TestVetPermissionFromDashRetired(t *testing.T) {
+	bin := buildHandlers(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/ext\n\ngo 1.26.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "admin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := `package admin
+import "net/http"
+type H struct{}
+//h:key admin.list
+//h:method GET
+//h:path /list
+//h:desc List
+//h:perm orders.read from -
+func (h *H) List(w http.ResponseWriter, r *http.Request) error { return nil }
+`
+	if err := os.WriteFile(filepath.Join(dir, "admin", "h.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runBin(t, bin, dir, "", "vet", "./admin")
+	want := `write "h:perm PermOrdersRead from <package>"`
+	if code != 1 || !strings.Contains(out+errOut, want) {
+		t.Fatalf("vet = (%d, %q, %q), want exit 1 with %q", code, out, errOut, want)
+	}
+}

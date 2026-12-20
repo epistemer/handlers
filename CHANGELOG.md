@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] - v0.8.0
+## [Unreleased] - v0.9.0
 
 Decided by epistemer on 2026-12-16. The design is
 [ADR 0010](docs/adr/0010-typed-route-permissions.md).
@@ -22,6 +22,12 @@ Decided by epistemer on 2026-12-16. The design is
   `//h:perm <key> from <package>` and `x-permission: <key> from <package>`
   are retired; each fails with the line to write instead
   (`write "h:perm PermOrdersRead from apiroutes"`).
+- **Breaking:** v0.8.0's `//h:perm <key> from -` and
+  `x-permission: <key> from -` (A17) are retired by the same import: a
+  permission business code declares is imported by its variable,
+  `//h:perm PermOrdersRead from <package>`, so the route carries the
+  business package's own `*access.Perm` and the generator declares nothing
+  for it. `from -` fails with that line.
 - **Breaking:** `routes/v1` permissions lose `from` and `alias`, and always
   carry `var` and `text`; a route that imports a permission carries
   `permissionGo`. Regenerate the routes files; the baseline check doesn't
@@ -46,6 +52,22 @@ Decided by epistemer on 2026-12-16. The design is
   (`CancelOrders from shop`), its orders page imports the API's
   (`PermOrdersRead from apiroutes`), and its order page has its own
   permission by default.
+
+## [v0.8.0] - 2026-12-20
+
+The root module changes in the schema and the `permissions` generator;
+`cmd` carries the rest. `authguard` and `openapi` are released with it and
+require it.
+
+### Added
+- `//h:perm <key> from -` and `x-permission: <key> from -` (A17): the
+  permission is declared by Go code outside every routes package, so the
+  `permissions` generator declares nothing for it and a route can share a
+  permission a business package declares, instead of panicking at start with
+  `access: permission "<k>" declared twice`. The routes file records
+  `from: "-"` (schema: `permissions[].from` also accepts `-`). The Go
+  declaration is the one that decides the permission's level. `gen`, `vet`
+  and the generator refuse `from -` for a key a routes package declares.
 
 ## [v0.7.0] - 2026-12-20
 
