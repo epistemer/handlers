@@ -3,6 +3,24 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-21 — Neon review of A15 (PR 42), checked by Claude
+
+- Fixed here, each with a test that fails without it (checked): the guard
+  now refuses what `Mount` panics on (a permission on a session or public
+  route, none on a permission route) in `Prepare`, `Check` and `Admit`, since
+  `Table.Search` reaches `Admit` without `Mount`; and `undeclared` no longer
+  calls `Key` on a typed nil of another `Perm` type.
+- Follow-ups, not blocking, left on the backlog: `handlerstest.Guard` should
+  enforce the same invariant and refuse an unhashable `Perm`; a blank import
+  shadowed by a same-named import is bound to the first (`resolvePermImport`);
+  `vet` and `lsp` skip the own-routes-package check (gen still stops it); a
+  relative `x-permission` import path (`../x`) must be refused; `crossVet`
+  has no cycle check (genx does); a routes file without `package.path` is
+  skipped by the cross checks; `openapi` loads packages once per operation.
+- Judged not a finding: a default-verified route importing an `unverified`
+  permission is admitted at the permission's own level. The Go declaration
+  decides the level, as in A17; the route's directive can't say otherwise.
+
 ## 2026-12-20 — A15 moves to v0.9.0, and retires A17's `from -`
 
 - **What happened:** v0.8.0 shipped A17 (`<key> from -`) while A15, which
