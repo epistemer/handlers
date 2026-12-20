@@ -324,7 +324,7 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   committed routes file, or `<package>routes` before its first `gen`. Nothing is generated for a reference, and a binary that
   mounts the taking package must link the declaring one, or `Register`
   panics with authguard's `permission "<p>" isn't declared`.
-- `authguard.New(a, ac)` panics if `a` or `ac` is nil. `Prepare` fails if
+- `authguard.New(a, ac)` panics if `a` or `ac` is nil, a typed nil included. `Prepare` fails if
   any `Permission` route's key is not declared in `access.Permissions()`.
 - **`ac` is any `authguard.Permissions`** (`Can`, `Check`; authguard v0.7.0,
   A14): `auth/access`'s `*Access`, or, when the groups live in PostgreSQL,
@@ -334,8 +334,10 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
 - **An API's keys in the spec** (cmd v0.7.0, A14): declare
   `apiKey: {type: apiKey, in: header, name: X-API-Key}` under
   `securitySchemes` and name it in `security`, on permission operations only.
-  `handlers openapi` refuses an API key in a query or cookie, and one on an
-  `x-auth: session` operation.
+  `handlers openapi` refuses an API key in a query or cookie, one on an
+  `x-auth: session` operation or with `x-within`, a requirement naming two
+  schemes together, a header named `Authorization`, `Cookie` or empty, and
+  two key header names.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, and refuses `Public`. Refusals (`ErrNoSession` 401,
   `ErrNotVerified`/`ErrStale`/`ErrForbidden` 403) flow to the error writer.
