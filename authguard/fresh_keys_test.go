@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/epistemer/auth"
+	"github.com/epistemer/auth/access"
 	"github.com/epistemer/auth/apikey"
 	"github.com/epistemer/errors"
 	"github.com/epistemer/handlers"
@@ -141,15 +142,15 @@ func TestAPIKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good, goodSecret, err := keys.Create(ctx, "u1", "partner", []string{"orders.manage"})
+	good, goodSecret, err := keys.CreateFor(ctx, "u1", "partner", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, otherSecret, err := keys.Create(ctx, "u1", "reader", []string{"orders.cancel"})
+	_, otherSecret, err := keys.CreateFor(ctx, "u1", "reader", []*access.Perm{permOrdersCancel})
 	if err != nil {
 		t.Fatal(err)
 	}
-	revoked, revokedSecret, err := keys.Create(ctx, "u1", "old", []string{"orders.manage"})
+	revoked, revokedSecret, err := keys.CreateFor(ctx, "u1", "old", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ func TestAPIKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	// omar holds nothing: his key is worth nothing.
-	_, omarSecret, err := keys.Create(ctx, "u2", "omar's", []string{"orders.manage"})
+	_, omarSecret, err := keys.CreateFor(ctx, "u2", "omar's", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +337,7 @@ func TestAPIKeyEdges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, secret, err := keys.Create(ctx, "u1", "partner", []string{"orders.manage"})
+	_, secret, err := keys.CreateFor(ctx, "u1", "partner", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}
