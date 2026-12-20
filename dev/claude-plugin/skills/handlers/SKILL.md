@@ -5,9 +5,10 @@ description: How to use handlers (github.com/epistemer/handlers), neozp's route 
 
 # Using handlers
 
-Written for **handlers v0.6.0** (2026-12-02), with `cmd/v0.6.0`,
-`authguard/v0.6.0` and `openapi/v0.6.0`, on `genx v0.2.0`, `i18n v0.3.1`,
-`errors v0.1.0`, and (for `authguard`) `auth v0.5.0` and `auth/apikey v0.1.0`.
+Written for **handlers v0.7.0** (2026-12-20; the root module unchanged
+since v0.6.0), with `cmd/v0.7.0`, `authguard/v0.7.0` and `openapi/v0.7.0`,
+on `genx v0.2.0`, `i18n v0.3.1`, `errors v0.1.0`, and (for `authguard`)
+`auth v0.5.0` and `auth/apikey v0.2.0`.
 Look at `go.mod`; if newer, read `CHANGELOG.md` in
 https://github.com/epistemer/handlers. `docs/interface.md` is the locked
 contract and `examples/shop` is a complete app with end-to-end tests; **the
@@ -395,19 +396,19 @@ root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
   generated for a reference, and a binary that mounts the taking package
   must link the declaring one, or `Register` panics with authguard's
   `authguard: route "<key>": permission "<p>" isn't declared`.
-- `authguard.New(a, ac, opts...)` panics if `a` or `ac` is nil. `Prepare`
+- `authguard.New(a, ac, opts...)` panics if `a` or `ac` is nil, a typed nil included. `Prepare`
   fails if any `Permission` route's key is not declared in
   `access.Permissions()`.
-- **`ac` is any `authguard.Permissions`** (`Can`, `Check`; A14, on main
-  for `authguard/v0.7.0`, not yet tagged): `auth/access`'s `*Access`, or,
+- **`ac` is any `authguard.Permissions`** (`Can`, `Check`; authguard v0.7.0, A14): `auth/access`'s `*Access`, or,
   when the groups live in PostgreSQL, `auth/accesspg`'s `ac.Pooled()`
   (accesspg v0.2.0). API keys are judged through the same store: the key's
   scopes grant the permission and its owner holds it there.
-- **An API's keys in the spec** (A14, on main for `cmd/v0.7.0`, not yet
-  tagged): declare `apiKey: {type: apiKey, in: header, name: X-API-Key}`
+- **An API's keys in the spec** (cmd v0.7.0, A14): declare `apiKey: {type: apiKey, in: header, name: X-API-Key}`
   under `securitySchemes` and name it in `security`, on permission
   operations only. `handlers openapi` refuses an API key in a query or
-  cookie, and one on an `x-auth: session` operation.
+  cookie, one on an `x-auth: session` operation or with `x-within`, a
+  requirement naming two schemes together, a header named `Authorization`,
+  `Cookie` or empty, and two key header names.
 - `Check` calls `a.Check(ctx)` for `Session`, `a.Check(ctx, ac.Can(p))` for
   `Permission`, adds `auth.Within(rt.Within)` when the route has a window,
   and refuses `Public`. Refusals (`ErrNoSession` 401,
