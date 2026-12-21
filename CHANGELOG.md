@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### keyguard/v0.1.1
+## [keyguard/v0.1.1] - 2026-12-21
 - **Fixed:** the wrong-key limiter keeps a client's keys in flight across
   windows: a new window let a second burst in beside the first and lost its
   wrong keys.
