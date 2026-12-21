@@ -51,3 +51,22 @@ func TestANewWindowKeepsTheKeysInFlight(t *testing.T) {
 		t.Fatal("the wrong keys that finished in the new window weren't counted")
 	}
 }
+
+// The wrong keys finish after the window ended and before any other request.
+func TestWrongKeysThatFinishLateStillCount(t *testing.T) {
+	now := time.Unix(1000, 0)
+	g := testLimiter(5, &now)
+	r := httptest.NewRequest("GET", "https://shop.example/", nil)
+	var held []*window
+	for i := 0; i < 5*burst; i++ {
+		w, _ := g.reserve(r)
+		held = append(held, w)
+	}
+	now = now.Add(time.Minute + time.Second)
+	for _, w := range held {
+		g.settle(w, true)
+	}
+	if _, ok := g.reserve(r); ok {
+		t.Fatal("wrong keys that finished after the window ended were forgotten")
+	}
+}

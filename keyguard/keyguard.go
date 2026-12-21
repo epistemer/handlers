@@ -421,8 +421,8 @@ func (g *guard) presented(r *http.Request) string {
 // reserve takes a place for a key being looked at, before it is, so a burst
 // of concurrent guesses can't all pass a limit the first of them hasn't
 // reached yet. It returns false when the client is out of tries or has
-// too many keys being looked at. The window is what settle takes the place
-// back from: a window that has ended since is not the client's new one.
+// too many keys being looked at. It returns the client's record, which
+// settle gives the place back to.
 func (g *guard) reserve(r *http.Request) (*window, bool) {
 	if g.limit <= 0 {
 		return nil, true
@@ -436,17 +436,24 @@ func (g *guard) reserve(r *http.Request) (*window, bool) {
 	case w == nil:
 		w = &window{start: now}
 		g.tries[c] = w
-	case now.Sub(w.start) >= g.per:
-		// A new window, but the keys still being looked at stay counted:
-		// a fresh record would let a second burst in beside them, and
-		// would lose the wrong ones among them.
-		w.start, w.fails = now, 0
+	default:
+		g.roll(w, now)
 	}
 	if w.fails >= g.limit || w.fails+w.pending >= g.limit*burst {
 		return nil, false
 	}
 	w.pending++
 	return w, true
+}
+
+// roll starts a client's next window when its current one has ended. The
+// keys still being looked at stay counted: a fresh record would let a second
+// burst in beside them, and would lose the wrong ones among them. Held under
+// g.mu.
+func (g *guard) roll(w *window, now time.Time) {
+	if now.Sub(w.start) >= g.per {
+		w.start, w.fails = now, 0
+	}
 }
 
 // settle ends a looked-at key: wrong counts it against the client; a right
@@ -461,6 +468,9 @@ func (g *guard) settle(w *window, wrong bool) {
 		w.pending--
 	}
 	if wrong {
+		// Rolled first: counted into a window that has ended, a wrong key
+		// would be forgotten by the next request.
+		g.roll(w, g.now())
 		w.fails++
 	}
 }

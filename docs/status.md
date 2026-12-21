@@ -9,7 +9,8 @@ taken for you, what's next, and what's waiting on you.
   made a fresh record, so a second burst of keys in flight went in beside the
   first, and the first one's wrong keys were counted against a record nothing
   read. The record stays now and only its start and count reset; `forget`
-  keeps a client with keys in flight; the try is settled by a `defer`, so a
+  keeps a client with keys in flight; a wrong key that finishes after its
+  window ended starts the next one; the try is settled by a `defer`, so a
   panic under `Verify` doesn't leave it counted.
   - How it got in: the fix for the previous review added `pending` to a
     record that was replaced on rollover. Why nothing caught it: the review
