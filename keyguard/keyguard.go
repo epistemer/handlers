@@ -432,9 +432,15 @@ func (g *guard) reserve(r *http.Request) (*window, bool) {
 	defer g.mu.Unlock()
 	g.forget(now)
 	w := g.tries[c]
-	if w == nil || now.Sub(w.start) >= g.per {
+	switch {
+	case w == nil:
 		w = &window{start: now}
 		g.tries[c] = w
+	case now.Sub(w.start) >= g.per:
+		// A new window, but the keys still being looked at stay counted:
+		// a fresh record would let a second burst in beside them, and
+		// would lose the wrong ones among them.
+		w.start, w.fails = now, 0
 	}
 	if w.fails >= g.limit || w.fails+w.pending >= g.limit*burst {
 		return nil, false
@@ -480,16 +486,20 @@ func (g *guard) forget(now time.Time) {
 		return
 	}
 	g.lastSweep = now
+	// A client with keys being looked at keeps its record.
 	for key, w := range g.tries {
-		if now.Sub(w.start) >= g.per {
+		if w.pending == 0 && now.Sub(w.start) >= g.per {
 			delete(g.tries, key)
 		}
 	}
 	if len(g.tries) > maxTracked {
 		drop := len(g.tries) - maxTracked*9/10
-		for key := range g.tries {
+		for key, w := range g.tries {
 			if drop <= 0 {
 				break
+			}
+			if w.pending > 0 {
+				continue
 			}
 			delete(g.tries, key)
 			drop--
@@ -509,16 +519,18 @@ func (g *guard) verify(r *http.Request, count bool) (apikey.Key, error) {
 	} else if g.blocked(r) {
 		return apikey.Key{}, ErrTooManyKeys
 	}
+	// Deferred, so a panic under Verify (which the server recovers) doesn't
+	// leave the key counted as being looked at.
+	wrong := false
+	defer func() { g.settle(w, wrong) }()
 	key, err := g.store.Verify(r.Context(), g.presented(r))
 	switch {
 	case err == nil:
-		g.settle(w, false)
 		return key, nil
 	case errors.Is(err, apikey.ErrInvalid):
-		g.settle(w, true) // the try stays counted
+		wrong = true // the try stays counted
 		return apikey.Key{}, apikey.ErrInvalid
 	default:
-		g.settle(w, false)
 		if r.Context().Err() == nil {
 			slog.Default().Error("keyguard: verifying an API key", "err", err)
 		}

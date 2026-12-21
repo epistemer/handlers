@@ -121,23 +121,32 @@ func TestGuardRefusesWhatMountPanicsOn(t *testing.T) {
 	}
 	req := httptest.NewRequest("GET", "https://shop.example/x/a", nil)
 	req.AddCookie(env.signIn("sara", true))
-	var admitted func(handlers.Route) bool
+	// Inside Load, so the request carries the session: without one, Check
+	// refuses these routes for that alone.
+	ran := false
 	handler := env.kit.Auth.Load(auth.Cookie())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		admitted, _ = g.Admit(r)
-	}))
-	handler.ServeHTTP(httptest.NewRecorder(), req)
-	for _, rt := range bad {
-		if err := g.Prepare(rt); err == nil {
-			t.Errorf("Prepare took route %s", rt.Key)
+		ran = true
+		admitted, err := g.Admit(r)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if rt.Auth != handlers.Public {
-			if err := g.Check(req, rt); err == nil {
-				t.Errorf("Check admitted route %s", rt.Key)
+		for _, rt := range bad {
+			if err := g.Prepare(rt); err == nil {
+				t.Errorf("Prepare took route %s", rt.Key)
+			}
+			if rt.Auth != handlers.Public {
+				if err := g.Check(r, rt); err == nil {
+					t.Errorf("Check admitted route %s", rt.Key)
+				}
+			}
+			if admitted(rt) {
+				t.Errorf("Admit admitted route %s", rt.Key)
 			}
 		}
-		if admitted != nil && admitted(rt) {
-			t.Errorf("Admit admitted route %s", rt.Key)
-		}
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+	if !ran {
+		t.Fatal("the handler didn't run")
 	}
 }
 
