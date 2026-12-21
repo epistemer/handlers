@@ -5,18 +5,19 @@ description: How to use handlers (github.com/epistemer/handlers), neozp's route 
 
 # Using handlers
 
-Written for **handlers v0.8.0** (2026-12-20), with `cmd/v0.8.0`,
-`authguard/v0.8.0` and `openapi/v0.8.0`, on `genx v0.2.0`, `i18n v0.3.1`,
-`errors v0.1.0`, and (for `authguard`) `auth v0.5.0` and `auth/apikey v0.2.0`.
-main also holds v0.9.0 (A15, unreleased and breaking: the route table carries
-the permission itself, one import form `//h:perm <Name> from <package>`);
-lines marked v0.9.0 describe it (it adds A18: one guard per kind of caller, the
-nested module `keyguard` for API keys), and v0.8.0's `//h:perm <key> from -` (A17)
-is retired there. Look at `go.mod`; if newer, read `CHANGELOG.md` in
-https://github.com/epistemer/handlers. `docs/interface.md` is the locked
-contract and `examples/shop` is a complete app with end-to-end tests; **the
-contract is `docs/interface.md`; when this skill and that file disagree, the
-file wins**. Load the `genx`, `i18n`, `errors`, and `auth` skills too.
+Written for **handlers v0.9.0** (2026-12-21), with `cmd/v0.9.0`,
+`authguard/v0.9.0`, `openapi/v0.9.0` and `keyguard/v0.1.0`, on `genx v0.2.0`,
+`i18n v0.3.1`, `errors v0.1.0`, and (for `authguard` and `keyguard`)
+`auth v0.5.0` and `auth/apikey v0.2.0`. v0.9.0 is breaking: the route table
+carries the permission itself (A15, one import form
+`//h:perm <Name> from <package>`, v0.8.0's `from -` retired) and each kind of
+caller has its own guard (A18, API keys through `keyguard`). Lines marked
+v0.8.0 describe what it removed. Look at `go.mod`; if newer, read
+`CHANGELOG.md` in https://github.com/epistemer/handlers. `docs/interface.md`
+is the locked contract and `examples/shop` is a complete app with end-to-end
+tests; **the contract is `docs/interface.md`; when this skill and that file
+disagree, the file wins**. Load the `genx`, `i18n`, `errors`, and `auth`
+skills too.
 
 ## The model
 
