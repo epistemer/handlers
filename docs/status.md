@@ -3,6 +3,27 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-21 — Neon review of the released review fixes (#56)
+
+- **Bug in keyguard v0.1.0, fixed for v0.1.1:** at a new window the limiter
+  made a fresh record, so a second burst of keys in flight went in beside the
+  first, and the first one's wrong keys were counted against a record nothing
+  read. The record stays now and only its start and count reset; `forget`
+  keeps a client with keys in flight; a wrong key that finishes after its
+  window ended starts the next one; the try is settled by a `defer`, so a
+  panic under `Verify` doesn't leave it counted.
+  - How it got in: the fix for the previous review added `pending` to a
+    record that was replaced on rollover. Why nothing caught it: the review
+    fix was merged and tagged without its own review, and no test held keys
+    in flight across a window. The limiter's tests now do, directly.
+- **A test that passed without its fix:** the authguard mismatch test called
+  `Check` with the request from outside `Load`, which has no session. It
+  calls it inside now (checked by mutation).
+- Follow-ups, not changed: valid concurrent calls from one address are still
+  bounded at twice the wrong-key limit; `Admit` looks only at wrong keys
+  already counted; an unknown `Auth` with a permission is an error where
+  §12.2 says panic.
+
 ## 2026-12-21 — Neon review of A18 (PR 50), checked by Claude
 
 - Fixed, each with a test (checked by mutation except the burst one):

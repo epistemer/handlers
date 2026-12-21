@@ -421,8 +421,8 @@ func (g *guard) presented(r *http.Request) string {
 // reserve takes a place for a key being looked at, before it is, so a burst
 // of concurrent guesses can't all pass a limit the first of them hasn't
 // reached yet. It returns false when the client is out of tries or has
-// too many keys being looked at. The window is what settle takes the place
-// back from: a window that has ended since is not the client's new one.
+// too many keys being looked at. It returns the client's record, which
+// settle gives the place back to.
 func (g *guard) reserve(r *http.Request) (*window, bool) {
 	if g.limit <= 0 {
 		return nil, true
@@ -432,15 +432,28 @@ func (g *guard) reserve(r *http.Request) (*window, bool) {
 	defer g.mu.Unlock()
 	g.forget(now)
 	w := g.tries[c]
-	if w == nil || now.Sub(w.start) >= g.per {
+	switch {
+	case w == nil:
 		w = &window{start: now}
 		g.tries[c] = w
+	default:
+		g.roll(w, now)
 	}
 	if w.fails >= g.limit || w.fails+w.pending >= g.limit*burst {
 		return nil, false
 	}
 	w.pending++
 	return w, true
+}
+
+// roll starts a client's next window when its current one has ended. The
+// keys still being looked at stay counted: a fresh record would let a second
+// burst in beside them, and would lose the wrong ones among them. Held under
+// g.mu.
+func (g *guard) roll(w *window, now time.Time) {
+	if now.Sub(w.start) >= g.per {
+		w.start, w.fails = now, 0
+	}
 }
 
 // settle ends a looked-at key: wrong counts it against the client; a right
@@ -455,6 +468,9 @@ func (g *guard) settle(w *window, wrong bool) {
 		w.pending--
 	}
 	if wrong {
+		// Rolled first: counted into a window that has ended, a wrong key
+		// would be forgotten by the next request.
+		g.roll(w, g.now())
 		w.fails++
 	}
 }
@@ -480,16 +496,20 @@ func (g *guard) forget(now time.Time) {
 		return
 	}
 	g.lastSweep = now
+	// A client with keys being looked at keeps its record.
 	for key, w := range g.tries {
-		if now.Sub(w.start) >= g.per {
+		if w.pending == 0 && now.Sub(w.start) >= g.per {
 			delete(g.tries, key)
 		}
 	}
 	if len(g.tries) > maxTracked {
 		drop := len(g.tries) - maxTracked*9/10
-		for key := range g.tries {
+		for key, w := range g.tries {
 			if drop <= 0 {
 				break
+			}
+			if w.pending > 0 {
+				continue
 			}
 			delete(g.tries, key)
 			drop--
@@ -509,16 +529,18 @@ func (g *guard) verify(r *http.Request, count bool) (apikey.Key, error) {
 	} else if g.blocked(r) {
 		return apikey.Key{}, ErrTooManyKeys
 	}
+	// Deferred, so a panic under Verify (which the server recovers) doesn't
+	// leave the key counted as being looked at.
+	wrong := false
+	defer func() { g.settle(w, wrong) }()
 	key, err := g.store.Verify(r.Context(), g.presented(r))
 	switch {
 	case err == nil:
-		g.settle(w, false)
 		return key, nil
 	case errors.Is(err, apikey.ErrInvalid):
-		g.settle(w, true) // the try stays counted
+		wrong = true // the try stays counted
 		return apikey.Key{}, apikey.ErrInvalid
 	default:
-		g.settle(w, false)
 		if r.Context().Err() == nil {
 			slog.Default().Error("keyguard: verifying an API key", "err", err)
 		}
