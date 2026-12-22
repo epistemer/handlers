@@ -12,6 +12,7 @@ package admin
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -64,15 +65,20 @@ func (h *H) request(r *http.Request) *http.Request {
 
 // ErrorPage answers handler and guard errors as a page, with errors.T in the
 // request's locale and handlers.Status for the code. The error writer runs
-// outside Middleware, so it asks for the gate itself.
+// outside Middleware, so it asks for the gate itself. Someone who isn't signed
+// in gets the way to sign in, not the app with nothing in its navigation.
 func (h *H) ErrorPage(w http.ResponseWriter, r *http.Request, err error) {
 	middleware.ErrorPage(func(w http.ResponseWriter, r *http.Request, status int, err error) error {
 		if middleware.HTMX(r) { // the page stays, and a toast says why
 			w.Header().Set("HX-Reswap", "none")
 			return render(w, r, status, errorToast(err))
 		}
+		r = h.request(r)
+		if status == http.StatusUnauthorized {
+			return render(w, r, status, signedOutPage(h, r, status, err))
+		}
 		return render(w, r, status, shell(h, r, statusText(status), errorBody(err)))
-	})(w, h.request(r), err)
+	})(w, r, err)
 }
 
 // render writes c, buffered so that a render error can still become an
@@ -138,6 +144,9 @@ func (h *H) SignInSubmit(w http.ResponseWriter, r *http.Request) error {
 		flow, err = h.Auth.Prove(ctx, flow.Token, auth.Password(f.Password.Value()))
 	}
 	if err != nil {
+		if handlers.Status(err) >= http.StatusInternalServerError {
+			return err // logged, and not the person's to correct
+		}
 		// A wrong password and an unknown login answer alike.
 		f.Fail(err)
 		return render(w, r, handlers.Status(err), signInPage(h, r, f))
@@ -162,18 +171,32 @@ func (h *H) SignInCode(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	tok, ok := auth.FlowToken(ctx)
 	if !ok {
-		return auth.ErrFlowExpired
+		return h.startOver(w, r, auth.ErrFlowExpired)
 	}
 	f := newCodeForm(nil)
 	if !f.Submit(ctx, r) {
 		return render(w, r, http.StatusUnprocessableEntity, codePage(h, r, f))
 	}
 	flow, err := h.Auth.Prove(ctx, tok, auth.EmailCode(f.Code.Value()))
+	if errors.Is(err, auth.ErrFlowExpired) {
+		return h.startOver(w, r, err)
+	}
 	if err != nil {
+		if handlers.Status(err) >= http.StatusInternalServerError {
+			return err
+		}
 		f.Code.Fail(err)
 		return render(w, r, handlers.Status(err), codePage(h, r, f))
 	}
 	return h.finish(w, r, flow.Token)
+}
+
+// startOver shows the sign-in form again with why: no code can finish a
+// sign-in that has expired.
+func (h *H) startOver(w http.ResponseWriter, r *http.Request, err error) error {
+	f := newSignInForm()
+	f.Fail(err)
+	return render(w, r, handlers.Status(err), signInPage(h, r, f))
 }
 
 func (h *H) finish(w http.ResponseWriter, r *http.Request, flow string) error {

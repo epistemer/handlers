@@ -21,6 +21,15 @@ taken for you, what's next, and what's waiting on you.
   the go command fetch 1.27 for the shop alone.
 - The store answers models' generated `Listings` in memory, so the tables are
   declared as over PostgreSQL. `internal/shop/listing.go` says not to copy it.
+- **Neon's review** ([#60](https://github.com/epistemer/handlers/pull/60)), six
+  points fixed: the search test looked at the whole page, whose navigation
+  links the same pages, so it passed with no results; a 401 page showed an
+  empty app and a way to a page that refuses too, and offers the sign-in now;
+  an expired sign-in starts over; a server error while signing in reaches the
+  error page and the log; the store refuses the queries the generated SQL
+  would; and CI lets only the shop's module fetch a newer Go. The search test
+  was written when the page had no navigation: a test of a part of a page
+  should cut that part out first.
 - **Next:** go.mod names a commit of ui's pull request 80 (`components.Form`).
   Move it to v0.12.0 once that is tagged, before this merges.
 

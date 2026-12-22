@@ -3,6 +3,7 @@ package shop
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -56,9 +57,12 @@ func list[R any](rows []R, q listing.Query, cols ...column.Column[R]) ([]R, int6
 	for _, c := range cols {
 		byName[c.Name] = c
 	}
+	if err := check(q, byName); err != nil {
+		return nil, 0, err
+	}
 	rows = slices.DeleteFunc(rows, func(r R) bool {
 		return !found(r, q, byName) || slices.ContainsFunc(q.Filters, func(f listing.Filter) bool {
-			return f.Op != listing.Eq || text(byName[f.Column].Get(r)) != f.Value
+			return text(byName[f.Column].Get(r)) != f.Value
 		})
 	})
 	slices.SortStableFunc(rows, func(a, b R) int {
@@ -75,11 +79,39 @@ func list[R any](rows []R, q listing.Query, cols ...column.Column[R]) ([]R, int6
 		return 0
 	})
 	total := len(rows)
+	counted := int64(total)
+	if q.NoTotal {
+		counted = -1
+	}
 	rows = rows[min(q.Offset, total):]
 	if q.Limit > 0 {
 		rows = rows[:min(q.Limit, len(rows))]
 	}
-	return rows, int64(total), nil
+	return rows, counted, nil
+}
+
+// check refuses what the generated SQL would, and the operators this stand-in
+// doesn't have.
+func check[R any](q listing.Query, cols map[string]column.Column[R]) error {
+	names := slices.Clone(q.SearchIn)
+	for _, f := range q.Filters {
+		if f.Op != listing.Eq {
+			return fmt.Errorf("shop: the example's store has no filter by %q", f.Op)
+		}
+		names = append(names, f.Column)
+	}
+	for _, s := range q.Sort {
+		names = append(names, s.Column)
+	}
+	for _, n := range names {
+		if _, ok := cols[n]; !ok {
+			return fmt.Errorf("shop: no column %q", n)
+		}
+	}
+	if q.Offset < 0 || q.Limit < 0 {
+		return fmt.Errorf("shop: offset %d, limit %d", q.Offset, q.Limit)
+	}
+	return nil
 }
 
 func found[R any](r R, q listing.Query, cols map[string]column.Column[R]) bool {

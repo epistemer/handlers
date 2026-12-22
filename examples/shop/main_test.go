@@ -30,6 +30,7 @@ import (
 	"github.com/epistemer/handlers/handlerstest"
 	"github.com/epistemer/i18n"
 	"github.com/epistemer/i18n/i18ntest"
+	"github.com/epistemer/models/listing"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -320,8 +321,11 @@ func TestAdminPagesAndAuth(t *testing.T) {
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("anon Content-Type = %q, want text/html", ct)
 	}
-	if !strings.Contains(body, "401 Unauthorized") {
-		t.Errorf("anon error page = %q", body)
+	if !strings.Contains(body, "401 Unauthorized") || !strings.Contains(body, `href="`+adminroutes.SignInPage().URL()+`"`) {
+		t.Errorf("anon error page doesn't say 401 and offer the sign-in: %q", body)
+	}
+	if strings.Contains(body, `href="`+adminroutes.Dashboard().URL()+`"`) {
+		t.Errorf("anon error page offers the dashboard: %q", body)
 	}
 
 	// Public sign-in page is accessible without a session.
@@ -431,7 +435,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "cancelled") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "The order was cancelled.") {
 		t.Errorf("cancel order 1 = (%d, %q)", resp.StatusCode, body)
 	}
 
@@ -513,6 +517,48 @@ func TestSignInRefused(t *testing.T) {
 		if tt.password != "" && strings.Contains(body, tt.password) {
 			t.Error("the page shows the password")
 		}
+	}
+}
+
+// A code can't finish a sign-in that has expired: the page starts it over.
+func TestSignInExpired(t *testing.T) {
+	w := newTestWorld(t)
+	c := w.browser()
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		resp, err := c.PostForm(w.srv.URL+path, form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, readBody(t, resp)
+	}
+	if code, body := post(adminroutes.SignInSubmit().URL(), url.Values{"login": {"sara@toyshop.example"}, "password": {testPassword}}); code != http.StatusOK || !strings.Contains(body, `name="code"`) {
+		t.Fatalf("sign in = (%d, %q), want the code form", code, body)
+	}
+	w.kit.Clock.Advance(24 * time.Hour)
+	if code, body := post(adminroutes.SignInCode().URL(), url.Values{"code": {"123456"}}); code != handlers.Status(auth.ErrFlowExpired) || !strings.Contains(body, `name="login"`) {
+		t.Errorf("code after expiry = (%d, %q), want the sign-in form", code, body)
+	}
+}
+
+// The store stands in for the generated SQL, so it refuses what that would.
+func TestStoreListing(t *testing.T) {
+	s := shop.NewStore()
+	for name, q := range map[string]listing.Query{
+		"unknown search column": {Search: "x", SearchIn: []string{"nope"}},
+		"unknown filter column": {Filters: []listing.Filter{{Column: "nope", Op: listing.Eq, Value: "x"}}},
+		"unknown sort column":   {Sort: []listing.Sort{{Column: "nope"}}},
+		"another operator":      {Filters: []listing.Filter{{Column: "status", Op: listing.Ne, Value: "paid"}}},
+		"negative offset":       {Offset: -1},
+		"negative limit":        {Limit: -1},
+	} {
+		if _, _, err := s.ListShopOrderView(t.Context(), q); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	rows, total, err := s.ListShopOrderView(t.Context(), listing.Query{NoTotal: true, Offset: 1})
+	if err != nil || total != -1 || len(rows) != 1 {
+		t.Errorf("NoTotal = (%d rows, %d, %v), want 1 row and -1", len(rows), total, err)
 	}
 }
 
@@ -608,41 +654,42 @@ func TestSearch(t *testing.T) {
 	omar := w.browser()
 	w.signInAdmin(omar, "omar@toyshop.example")
 
-	req, _ := http.NewRequest("GET", w.srv.URL+adminroutes.Search().URL()+"?q=produits", nil)
-	req.Header.Set("Accept-Language", "fr")
-	resp, err := omar.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	// search answers what the page lists under its form. The navigation links
+	// the same pages, so the whole page would prove nothing.
+	search := func(c *http.Client, q string) string {
+		t.Helper()
+		req, _ := http.NewRequest("GET", w.srv.URL+adminroutes.Search().URL()+"?q="+q, nil)
+		req.Header.Set("Accept-Language", "fr")
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readBody(t, resp)
+		_, main, ok := strings.Cut(body, "<main")
+		_, results, found := strings.Cut(main, "</form>")
+		if resp.StatusCode != http.StatusOK || !ok || !found {
+			t.Fatalf("search %q = (%d, %q), want a page with a form in main", q, resp.StatusCode, body)
+		}
+		results, _, _ = strings.Cut(results, "</main>")
+		return results
 	}
-	body := readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Produits") {
-		t.Errorf("omar search 'produits' = (%d, %q)", resp.StatusCode, body)
+	const products, orders = `"/admin/products"`, `"/admin/orders"`
+
+	got := search(omar, "produits")
+	if !strings.Contains(got, products) || !strings.Contains(got, "Produits") || strings.Contains(got, orders) {
+		t.Errorf("omar search 'produits' = %q, want the products page alone", got)
+	}
+	got = search(omar, "")
+	if !strings.Contains(got, products) || strings.Contains(got, orders) {
+		t.Errorf("omar empty search should show products and hide orders: %q", got)
 	}
 
-	req, _ = http.NewRequest("GET", w.srv.URL+adminroutes.Search().URL()+"?q=", nil)
-	req.Header.Set("Accept-Language", "fr")
-	resp, err = omar.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"/admin/products"`) || strings.Contains(body, `"/admin/orders"`) {
-		t.Errorf("omar empty search should show products and hide orders: %q", body)
-	}
-
-	// Sara holds orders.detail -> sees orders.list in French search.
+	// Sara holds orders.read -> sees orders.list in French search.
 	sara := w.browser()
 	w.signInAdmin(sara, "sara@toyshop.example")
-
-	req, _ = http.NewRequest("GET", w.srv.URL+adminroutes.Search().URL()+"?q=commandes", nil)
-	req.Header.Set("Accept-Language", "fr")
-	resp, err = sara.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"/admin/orders"`) || !strings.Contains(body, "Commandes") {
-		t.Errorf("sara search 'commandes' = (%d, %q)", resp.StatusCode, body)
+	got = search(sara, "commandes")
+	if !strings.Contains(got, orders) || !strings.Contains(got, "Commandes") || strings.Contains(got, products) {
+		t.Errorf("sara search 'commandes' = %q, want the orders page alone", got)
 	}
 }
 

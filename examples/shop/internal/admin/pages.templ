@@ -13,7 +13,6 @@ import (
 	"github.com/epistemer/ui/actions"
 	"github.com/epistemer/ui/components"
 	"github.com/epistemer/ui/elements"
-	"github.com/epistemer/ui/forms"
 	"github.com/epistemer/ui/layout"
 )
 
@@ -50,25 +49,30 @@ templ navItem(r *http.Request, to ui.Link, label i18n.Ter) {
 	}
 }
 
-templ authPage(h *H, r *http.Request, title i18n.Ter, submit actions.Bound, f *forms.Form) {
+// authPage is a page without the app around it, for someone not signed in.
+templ authPage(h *H, r *http.Request, title i18n.Ter, body templ.Component) {
 	@layout.Document(title).Head(h.Theme.Head()).ColorScheme(layout.ColorSchemeOf(r)) {
 		@layout.Auth(title) {
 			@layout.AuthBrand {
 				{ l10nBrand.T(ctx) }
 			}
 			@layout.AuthBody {
-				@components.Form(submit, f)
+				@body
 			}
 		}
 	}
 }
 
 templ signInPage(h *H, r *http.Request, f *signInForm) {
-	@authPage(h, r, adminroutes.L10nSignInPage, signIn.To(adminroutes.SignInSubmit()), f.Form)
+	@authPage(h, r, adminroutes.L10nSignInPage, components.Form(signIn.To(adminroutes.SignInSubmit()), f.Form))
 }
 
 templ codePage(h *H, r *http.Request, f *codeForm) {
-	@authPage(h, r, adminroutes.L10nSignInCode, signIn.To(adminroutes.SignInCode()), f.Form)
+	@authPage(h, r, adminroutes.L10nSignInCode, components.Form(signIn.To(adminroutes.SignInCode()), f.Form))
+}
+
+templ signedOutPage(h *H, r *http.Request, status int, err error) {
+	@authPage(h, r, statusText(status), errorAlert(err, adminroutes.SignInPage(), adminroutes.L10nSignInPage))
 }
 
 templ dashboardBody() {
@@ -136,11 +140,16 @@ func foundLinks(pages []found) []templ.Component {
 }
 
 templ errorBody(err error) {
+	@errorAlert(err, adminroutes.Dashboard(), adminroutes.L10nDashboard)
+}
+
+// errorAlert says what went wrong and offers one way on.
+templ errorAlert(err error, to ui.Link, label i18n.Ter) {
 	@elements.Alert().Tone(elements.Danger) {
 		{ errors.T(ctx, err) }
 	}
-	@elements.Button().Href(adminroutes.Dashboard()) {
-		{ adminroutes.L10nDashboard.T(ctx) }
+	@elements.Button().Href(to) {
+		{ label.T(ctx) }
 	}
 }
 
