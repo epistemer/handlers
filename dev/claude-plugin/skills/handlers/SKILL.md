@@ -1,6 +1,6 @@
 ---
 name: handlers
-description: How to use handlers (github.com/epistemer/handlers), neozp's route package, with //h: directives for admin pages, OpenAPI 3.0.x specs for JSON APIs, genx generators (routes, labels, permissions), typed URL builders and Perm*/L10n* values, authguard (with fresh-proof windows and API keys), the openapi adapter, Table.Search, handlerstest, and editor/agent tools. Use it when writing or checking //h: route directives, setting up genx.yaml with handlers gen/openapi/vet, wiring adminroutes.Register or apiroutes.Mount with authguard and oapi-codegen, linking to a route through its generated builder instead of a path or key string, handling handlers errors (ErrBadParam, ErrNotFound, ErrTooLarge, ErrInvalidRequest, ErrInvalidField, ErrPanic), recovering panics, redirecting with or without htmx, rendering error pages or carrying a flash message across a redirect (handlers/middleware: Recover, Redirect, HTMX, Boosted, ErrorPage, Flash), sharing a permission between routes packages (//h:perm <key> from <package>) or giving one its text, asking a dangerous route for a fresh proof (//h:within, x-within, auth.ErrStale), admitting API keys on the JSON surface (v0.9.0: keyguard.New, KeyFrom, ErrNoKey, ErrTooManyKeys, ErrUnavailable; v0.8.0: authguard.WithAPIKeys), implementing route search with Table.Search (Hit.Link) or reaching a route with parameters through Table.Link and a parameter's source (//h:param <name> from <key>, Param.Kind), testing routes with handlerstest (Guard, ProofAge, AssertPublic) and authtest, or configuring handlers lsp and hooks.
+description: How to use handlers (github.com/epistemer/handlers), neozp's route package, with //h: directives for admin pages, OpenAPI 3.0.x specs for JSON APIs, genx generators (routes, labels, permissions), typed URL builders and Perm*/L10n* values, authguard (sessions, with fresh-proof windows), keyguard (API keys), the openapi adapter, Table.Search, handlerstest, and editor/agent tools. Use it when writing or checking //h: route directives, setting up genx.yaml with handlers gen/openapi/vet, wiring adminroutes.Register or apiroutes.Mount with authguard and oapi-codegen, linking to a route through its generated builder instead of a path or key string, handling handlers errors (ErrBadParam, ErrNotFound, ErrTooLarge, ErrInvalidRequest, ErrInvalidField, ErrPanic), recovering panics, redirecting with or without htmx, rendering error pages or carrying a flash message across a redirect (handlers/middleware: Recover, Redirect, HTMX, Boosted, ErrorPage, Flash), importing a permission declared in another routes package or in business code (//h:perm <Name> from <package>) or giving one its text, asking a dangerous route for a fresh proof (//h:within, x-within, auth.ErrStale), admitting API keys on the JSON surface (v0.9.0: keyguard.New, KeyFrom, ErrNoKey, ErrTooManyKeys, ErrUnavailable; v0.8.0: authguard.WithAPIKeys), implementing route search with Table.Search (Hit.Link) or reaching a route with parameters through Table.Link and a parameter's source (//h:param <name> from <key>, Param.Kind), testing routes with handlerstest (Guard, ProofAge, AssertPublic) and authtest, or configuring handlers lsp and hooks.
 ---
 
 # Using handlers
@@ -18,6 +18,8 @@ is the locked contract and `examples/shop` is a complete app with end-to-end
 tests; **the contract is `docs/interface.md`; when this skill and that file
 disagree, the file wins**. Load the `genx`, `i18n`, `errors`, and `auth`
 skills too.
+
+Release tags this skill is written for: `v0.9.0`, `authguard/v0.9.0`, `cmd/v0.9.0`, `keyguard/v0.1.0`, `openapi/v0.9.0`.
 
 ## The model
 
@@ -77,7 +79,7 @@ func (h *H) Refund(w http.ResponseWriter, r *http.Request, id ids.OrderID) error
 | `path` | starts `/`, no trailing `/` (unless `/`), `{name}` and trailing `{name...}`, no `{$}` | required |
 | `desc` | non-empty text | readable `key`, with warning |
 | `auth` | `public`, `session`, `unverified` | route's permission at `Verified` |
-| `perm` | `<key>`, `<key> <text>` (the permission's text), or `<Name> from <package>` (v0.9.0: imports an exported `*access.Perm` declared elsewhere); only when `auth` is default or `unverified` | route's `key` |
+| `perm` | `<key>`, `<key> <text>` (the permission's text), or `<Name> from <package>` (v0.9.0: imports an exported `*access.Perm` declared elsewhere); only when `auth` is default, or `unverified` for a permission declared here (an import's level is set where it is declared) | route's `key` |
 | `view` | none, or `true`; GET only | off (`false`) |
 | `search` | none, or `true`; GET only | off (`false`) |
 | `body` | `^[1-9][0-9]*(B\|KiB\|MiB\|GiB)$` (`512KiB`, `20MiB`, fits in `int64`, not on `GET`) | registration's `WithMaxBody` |
@@ -119,11 +121,16 @@ parameter has a source.
     `h:entity is retired: write "h:param <name> from <key>" on the parameter`.
   - Auth/perm/source rules: `h:perm needs a permission route, not auth <auth>`,
     `permission "<k>": <key a> is unverified and <key b> isn't`,
-    `h:perm: <package> is this routes package; declare the permission here`,
-    `h:perm: write "h:perm <key> from <package>", with nothing after`,
-    `permission "<k>": text "<b>" differs from "<a>" at <file>:<line>`,
-    `permission "<k>" is declared in this package at <file>:<line>, so it can't be taken from <package>`,
-    `permission "<k>" is taken from <other> at <file>:<line>, not <package>`,
+    `permission "<k>": text "<b>" differs from "<a>" at <file>:<line>`.
+  - Importing a permission (v0.9.0, A15):
+    `h:perm <key> from <package>: import the permission by its Go variable: write "h:perm Perm<Key> from <package>"`,
+    `h:perm <package>.<Name>: write "h:perm <Name> from <package>"`,
+    `h:perm <Name>: write "h:perm <Name> from <package>", with nothing after`,
+    `h:perm <Name> from <package>: its level is set where it is declared, not by h:auth unverified`,
+    `h:perm <Name> from <package>: <package> isn't imported by <file>`,
+    `h:perm <Name> from <package>: <package> is this package's routes package: write the permission's key`,
+    `h:perm <Name> from <package>: <path> can't be loaded` / `<path> declares no <Name>`,
+    `h:perm <Name> from <package>: <package>.<Name> is <declaration>, not a variable of type *access.Perm`,
     `h:param <name>: "<v>" is not a key`, `h:param <name>: from names the route itself`,
     `h:param <name>: no route with key "<k>"`,
     `h:param <name>: <k> is <METHOD>, and a source must be GET`,
@@ -218,7 +225,7 @@ Every generated routes package exports:
   `String()`. Pass it as it is to ui's elements and actions (`ui.Link`) and
   to `middleware.Redirect`.
 - Admin (`html`): `type Handler interface` and `func Register(mux *http.ServeMux, h Handler, g handlers.Guard, opts ...handlers.Option)`
-- API (`json`): `func Mount(mux *http.ServeMux, g handlers.Guard, spec *openapi3.T, register func(rt *openapi.Router), opts ...handlers.Option)`
+- API (`json`): `func Mount(mux *http.ServeMux, g handlers.<SessionGuard|KeyGuard>, spec *openapi3.T, register func(rt *openapi.Router), opts ...handlers.Option)`
 - Labels (`i18n`): `L10n<RouteName>`, `L10n<RouteName><Param>`, `L10n(path string) i18n.TKer`
 - Permissions (`auth/access`): `Perm<Key>` (`*access.Perm`, from
   `access.Permission(key, text[, auth.Unverified])`); `pricingPlans.fees`
@@ -246,9 +253,12 @@ Runtime (`github.com/epistemer/handlers`):
   `From` the source's key, `Canon` (text kinds only, generated) the value as
   `UnmarshalText` then `MarshalText` leave it.
 - `From(ctx) (Route, bool)`, `WithRoute(ctx, rt)`.
-- `Guard` (`Prepare`, `Check`, `Admit`). From v0.6.0 `Check(r, rt)` may
+- `Guard` (`Prepare`, `Check`, `Admit`); `SessionGuard` (authguard) and
+  `KeyGuard` (keyguard) mark the kind of caller one admits, so a spec's
+  `Mount` takes only the kind its document serves (A18): mounting the other
+  doesn't compile. From v0.6.0 `Check(r, rt)` may
   replace `*r` with a copy whose context carries what the handler needs
-  (authguard does, for an API key); a custom guard may do the same.
+  (keyguard does, for an API key); a custom guard may do the same.
 - Options: `WithErrors(ErrorWriter)` (defaults: `WriteText` for HTML,
   `WriteJSON` `{"code": key, "message": text}` for JSON), `WithMaxBody(n)`
   (default 1 MiB; `0` disables), `WithMiddleware(mw...)`.
@@ -294,9 +304,10 @@ place:
 - `ByKey(key)`, `Table.Link(key, values)`: for keys that arrive as data (a
   search hit's `Route.Key`, a palette's submit, `Param.Name`). From Go code,
   call the builder instead.
-- `handlerstest.Guard.Granted` (`map[string]bool` in v0.8.0, `map[handlers.Perm]bool` in v0.9.0) and `AssertPublic(t, routes,
-  keys ...string)`: pass `PermX.Key()` and `Builder().Route().Key`, so a
-  renamed or removed route stops the test from compiling.
+- `AssertPublic(t, routes, keys ...string)`: pass `Builder().Route().Key`,
+  so a renamed or removed route stops the test from compiling.
+  (`handlerstest.Guard.Granted` took `PermX.Key()` strings in v0.8.0; in
+  v0.9.0 it is `map[handlers.Perm]bool`, keyed by `adminroutes.PermX`.)
 - `authguard.WithAPIKeys(keys, header)` (v0.8.0; `keyguard.New(keys, perms, header)` in v0.9.0): declare the header once,
   `const apiKeyHeader = "X-API-Key"`, and use it in wiring, docs and tests.
 - Your own route-adjacent names (a route group, a query parameter your
@@ -304,8 +315,9 @@ place:
   `type orderQuery string; const qStatus orderQuery = "status"`.
 
 Directives are the declaration: `//h:param id from orders.search` and
-`//h:perm x from apiroutes` refer by key, and `gen`, the `permissions`
-generator and `vet` check every such reference.
+`//h:perm PermOrdersRead from apiroutes` (the exported Go variable, not
+the key) refer to declared things, and `gen`, the `routes` generator and
+`vet` check every such reference.
 
 ## `handlers/middleware`
 
@@ -469,11 +481,14 @@ variables refused). Path params map to `string`, `int32` (`integer` +
 `format: int32`), `int64` (`integer`), `bool` (`boolean`); `x-go-type` on
 path parameters is refused.
 
-- **Security:** every operation requires `security: []` (`public`) or an HTTP
+- **Security:** every operation requires `security: []` (`public`), an HTTP
   `bearer` requirement (permission at `Verified`, or `x-auth: session` for
-  `session`). Optional security (`{}` beside schemes) is refused.
+  `session`), or a `type: apiKey, in: header` one. A document serves one
+  kind of caller (A18): all bearer (`callers: sessions`) or all API key
+  (`callers: keys`); mixing them is an error. Optional security (`{}` beside schemes) is refused.
 - **Extensions:** `x-route-key` (overrides derived `<key-prefix>.<op_id>`),
-  `x-permission` (as `perm`'s value), `x-auth: session`, `x-label` (falls
+  `x-permission` (a key, `<key> <text>`, or `<Name> from <import path>`, the
+  full import path where `perm` names the package), `x-auth: session`, `x-label` (falls
   back to `summary`, then readable `operationId`), `x-max-body` (string size
   with `body`'s syntax, e.g. `"20MiB"`, not on `GET`; errors: `x-max-body must be a string, as "20MiB"`,
   `x-max-body: "<v>" is not a size: …`, `x-max-body: "<v>" is larger than a body can be`,
@@ -595,8 +610,9 @@ link. ui's `ui/palette` does all of this for a command palette.
   `route_param.<key>.<param>`) and `auth/access` grants are keyed by them.
   Keep `-baseline origin/main` in CI so removals warn before merge.
 - **Upgrading from v0.5.x:** a custom `Guard` gets requests `Mount` owns and
-  may replace `*r` in `Check`; `authguard` needs auth v0.5.0 and
-  `auth/apikey` v0.1.0. From v0.1.0: require v0.2.0+, run `go tool genx`
+  may replace `*r` in `Check`; `authguard` needs auth v0.5.0 (in v0.9.0
+  it no longer reads keys; `keyguard` needs auth v0.5.0 and `auth/apikey`
+  v0.2.0). From v0.1.0: require v0.2.0+, run `go tool genx`
   first, then add `.URL()` where the compiler asks.
 - **Write the handler and its link, then generate** (v0.6.0, A12). A route
   and the link to its builder can be one edit and one `go tool genx`:
@@ -665,7 +681,12 @@ brief.
 
 This file lives in handlers's repository at `.claude/skills/handlers/SKILL.md`
 (https://github.com/epistemer/handlers), with an identical copy for agy at
-`.agents/skills/handlers/SKILL.md`. When the public API changes, update this file
-in the same pull request, bump the "Written for" line, and copy it over the
-`.agents` copy; CI fails when the copies differ. Apps vendor
+`.agents/skills/handlers/SKILL.md` and one for the dev plugin at
+`dev/claude-plugin/skills/handlers/SKILL.md`. When the exported API changes,
+update this file in the same pull request and copy it over the other two. When you
+prepare a release, bump the "Written for" line and add the new tag to the
+line "Release tags this skill is written for:". CI (neozp's
+`tools/agents/check`) fails when the copies differ, when the API changed but
+this file didn't, and when a release or a pushed tag isn't on that line;
+the Skills job also fails when the dev plugin's copy differs. Apps vendor
 it with neozp's `tools/skills/sync`.
