@@ -228,6 +228,21 @@ taken for you, what's next, and what's waiting on you.
   requires (T1.3).
 - **Waiting on you:** the review on your computer, then the tags.
 
+## 2026-12-16: project skills for Claude and Gemini (docs and CI only)
+
+- **Asked by you:** "Add skills to the repos" (2026-12-16): the neozp skills
+  lived only in `~/.claude/skills` on one computer, so cloud sessions and agy
+  never loaded them.
+- **Landed:** `.claude/skills/handlers/SKILL.md`, brought up to this repository's
+  current release, plus neozp's design rules (`.claude/skills/neozp/`,
+  vendored from epistemer/neozp); identical copies in `.agents/skills/` for
+  agy and in `dev/claude-plugin/skills/handlers/`; `AGENTS.md` with a
+  Skills section, which `CLAUDE.md` and `GEMINI.md` import; a `Skills` CI
+  job running neozp's `tools/agents/check` (copies identical, the skill
+  changed with the API, release tags listed) and comparing the plugin copy.
+- **Next:** update the skill in the same pull request as any public API
+  change.
+
 ## 2026-12-02 — v0.6.0: a fresh-proof window, links that aren't errors yet, API keys
 
 - **Asked by you:** neozp D13 (2026-12-02): Confab's F52, F37 and the handlers
