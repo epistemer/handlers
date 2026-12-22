@@ -30,6 +30,12 @@ taken for you, what's next, and what's waiting on you.
   would; and CI lets only the shop's module fetch a newer Go. The search test
   was written when the page had no navigation: a test of a part of a page
   should cut that part out first.
+- **Its second look**, two points fixed: a fault while nobody is signed in
+  showed the empty app too, since the first fix looked at the answer's status
+  and not at whether there is a session; and a toast that can't be drawn left
+  its header on the plain answer, which htmx then threw away. The third, an API
+  answer as HTML, can't happen, and `TestAPISurface` sends what it named, a
+  made-up bearer and a forged cookie, to auth wired as `main.go` wires it.
 - **Next:** go.mod names a commit of ui's pull request 80 (`components.Form`).
   Move it to v0.12.0 once that is tagged, before this merges.
 

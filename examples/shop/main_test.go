@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -23,6 +24,7 @@ import (
 	"github.com/epistemer/genx/genxtest"
 	"github.com/epistemer/handlers"
 	"github.com/epistemer/handlers/examples/shop/apiroutes"
+	"github.com/epistemer/handlers/examples/shop/internal/admin"
 	"github.com/epistemer/handlers/examples/shop/internal/adminroutes"
 	"github.com/epistemer/handlers/examples/shop/internal/models"
 	"github.com/epistemer/handlers/examples/shop/internal/settings"
@@ -96,6 +98,7 @@ type testWorld struct {
 	ac    *access.Access
 	tr    *i18n.Translator
 	store *shop.Store
+	pages *admin.H
 	srv   *httptest.Server
 }
 
@@ -118,7 +121,9 @@ func newTestWorld(t *testing.T) *testWorld {
 		t.Fatal(err)
 	}
 
-	kit := authtest.New(t)
+	// As run wires it: what auth itself refuses gets the staff's error page.
+	var pages *admin.H
+	kit := authtest.New(t, auth.WithReject(func(w http.ResponseWriter, r *http.Request, err error) { pages.ErrorPage(w, r, err) }))
 	// Align the fake clock with wall time so http.CookieJar does not drop
 	// flow/session cookies whose MaxAge/Expires come from the test clock.
 	kit.Clock.Advance(time.Since(kit.Clock.Now()))
@@ -165,7 +170,7 @@ func newTestWorld(t *testing.T) *testWorld {
 	}
 
 	store := shop.NewStore()
-	pages, err := newAdmin(tr, store)
+	pages, err = newAdmin(tr, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,6 +188,7 @@ func newTestWorld(t *testing.T) *testWorld {
 		ac:    ac,
 		tr:    tr,
 		store: store,
+		pages: pages,
 		srv:   srv,
 	}
 }
@@ -589,6 +595,26 @@ func TestAPISurface(t *testing.T) {
 		t.Errorf("no bearer = (%d, %q)", resp.StatusCode, code)
 	}
 
+	// A made-up bearer, and a request that another site sent with a cookie: the
+	// API answers both in JSON, never with the staff's error page.
+	forged, _ := http.NewRequest("POST", w.srv.URL+apiroutes.SignIn().URL(), strings.NewReader("{}"))
+	forged.Header.Set("Content-Type", "application/json")
+	forged.Header.Set("Cookie", "__Host-session=made-up")
+	forged.Header.Set("Sec-Fetch-Site", "cross-site")
+	forged.Header.Set("Origin", "https://elsewhere.example")
+	made, _ := http.NewRequest("GET", w.srv.URL+apiroutes.GetMe().URL(), nil)
+	made.Header.Set("Authorization", "Bearer made-up")
+	for name, req := range map[string]*http.Request{"forged": forged, "made-up bearer": made} {
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ct := resp.Header.Get("Content-Type")
+		if code, _ := decodeErr(t, resp); resp.StatusCode < 400 || code == "" || !strings.HasPrefix(ct, "application/json") {
+			t.Errorf("%s = (%d, %q, %q)", name, resp.StatusCode, code, ct)
+		}
+	}
+
 	// Omar has a valid bearer token, no orders.read permission -> 403 on orders, 200 on /me (x-auth: session).
 	omarToken := w.signInAPI("omar@toyshop.example")
 
@@ -705,5 +731,21 @@ func TestModelsAndSettingsLabels(t *testing.T) {
 	}
 	if got := settings.L10nServerAddr.T(ctxEN); got != "Listen address" {
 		t.Errorf("L10nServerAddr = %q, want Listen address", got)
+	}
+}
+
+// A fault while nobody is signed in shows the way to sign in, not an app with
+// an empty navigation and a dashboard they can't open.
+func TestErrorPageSignedOut(t *testing.T) {
+	w := newTestWorld(t)
+	r := httptest.NewRequest(http.MethodPost, adminroutes.SignInSubmit().URL(), nil)
+	rec := httptest.NewRecorder()
+	w.pages.ErrorPage(rec, r, errors.New("the store is gone"))
+	body := rec.Body.String()
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(body, `href="`+adminroutes.SignInPage().URL()+`"`) {
+		t.Errorf("signed out = %d, without the way to sign in: %q", rec.Code, body)
+	}
+	if strings.Contains(body, `href="`+adminroutes.Dashboard().URL()+`"`) {
+		t.Errorf("signed out, and offered the dashboard: %q", body)
 	}
 }

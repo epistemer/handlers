@@ -71,10 +71,14 @@ func (h *H) ErrorPage(w http.ResponseWriter, r *http.Request, err error) {
 	middleware.ErrorPage(func(w http.ResponseWriter, r *http.Request, status int, err error) error {
 		if middleware.HTMX(r) { // the page stays, and a toast says why
 			w.Header().Set("HX-Reswap", "none")
-			return render(w, r, status, errorToast(err))
+			if err := render(w, r, status, errorToast(err)); err != nil {
+				w.Header().Del("HX-Reswap") // the plain answer that follows is shown
+				return err
+			}
+			return nil
 		}
 		r = h.request(r)
-		if status == http.StatusUnauthorized {
+		if _, signedIn := auth.From(r.Context()); !signedIn || status == http.StatusUnauthorized {
 			return render(w, r, status, signedOutPage(h, r, status, err))
 		}
 		return render(w, r, status, shell(h, r, statusText(status), errorBody(err)))
