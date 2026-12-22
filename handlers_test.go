@@ -17,6 +17,7 @@ import (
 	"github.com/epistemer/errors"
 	"github.com/epistemer/handlers"
 	"github.com/epistemer/handlers/handlerstest"
+	"github.com/epistemer/handlers/internal/testtext"
 	"github.com/epistemer/i18n"
 	"github.com/epistemer/i18n/i18ntest"
 )
@@ -183,7 +184,7 @@ func TestWriteTextAndWriteJSON(t *testing.T) {
 	if err := tr.CreateLocale(i18n.Locale{Code: "ar"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Set("ar", handlers.ErrNotFound.K(), "غير موجود"); err != nil {
+	if err := tr.Set("ar", handlers.ErrNotFound.K(), testtext.Arabic(handlers.ErrNotFound.Error())); err != nil {
 		t.Fatal(err)
 	}
 
@@ -204,7 +205,7 @@ func TestWriteTextAndWriteJSON(t *testing.T) {
 		if ct := rec.Header().Get("Content-Type"); ct != "text/plain; charset=utf-8" {
 			t.Errorf("Content-Type = %q", ct)
 		}
-		if rec.Body.String() != "غير موجود" {
+		if rec.Body.String() != testtext.Arabic(handlers.ErrNotFound.Error()) {
 			t.Errorf("body = %q", rec.Body.String())
 		}
 		if len(cap.records) != 0 {

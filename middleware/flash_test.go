@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/epistemer/errors"
+	"github.com/epistemer/handlers/internal/testtext"
 	"github.com/epistemer/handlers/middleware"
 	"github.com/epistemer/i18n"
 	"github.com/epistemer/i18n/i18ntest"
@@ -510,10 +511,10 @@ func TestFlashContentTypesAndLocales(t *testing.T) {
 	if err := tr.CreateLocale(i18n.Locale{Code: "ar"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Set("ar", l10nWelcome.K(), "أهلاً %s"); err != nil {
+	if err := tr.Set("ar", l10nWelcome.K(), testtext.Arabic("%s: welcome")); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Set("ar", l10nOrderLabel.K(), "الطلب"); err != nil {
+	if err := tr.Set("ar", l10nOrderLabel.K(), testtext.Arabic("order")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -580,8 +581,8 @@ func TestFlashContentTypesAndLocales(t *testing.T) {
 			got = readMessages(r.Context(), fl)[0].text
 		})).ServeHTTP(httptest.NewRecorder(), req2)
 
-		if got != "أهلاً الطلب" {
-			t.Errorf("got %q, want %q", got, "أهلاً الطلب")
+		if want := testtext.Arabic("order: welcome"); got != want {
+			t.Errorf("got %q, want %q", got, want)
 		}
 	})
 }

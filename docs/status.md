@@ -3,6 +3,18 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-22 — No Arabic written in the repository
+
+- **Asked by you:** no Arabic letter in the code, and the English written
+  beside one goes with it (2026-12-22).
+- **Landed:** six lines in two tests. `internal/testtext` makes text in Arabic
+  letters from another text, verbs kept, and the tests' translations come from
+  it: the 404's from `ErrNotFound`'s own text.
+- **How it got in:** each test that needed text in another script wrote some
+  by hand, and nothing looked for it. neozp's `tools/agents/check` gets that
+  check once every package is clean.
+- No change to the exported API.
+
 ## 2026-12-21 — Neon review of the released review fixes (#56)
 
 - **Bug in keyguard v0.1.0, fixed for v0.1.1:** at a new window the limiter
