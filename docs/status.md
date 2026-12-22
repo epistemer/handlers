@@ -11,8 +11,8 @@ taken for you, what's next, and what's waiting on you.
   letters from another text, verbs kept, and the tests' translations come from
   it: the 404's from `ErrNotFound`'s own text.
 - **How it got in:** each test that needed text in another script wrote some
-  by hand, and nothing looked for it. neozp's `tools/agents/check` gets that
-  check once every package is clean.
+  by hand, and nothing looked for it. neozp's `tools/agents/check` has that
+  check now.
 - No change to the exported API.
 
 ## 2026-12-21 — Neon review of the released review fixes (#56)
