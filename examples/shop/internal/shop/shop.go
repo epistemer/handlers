@@ -4,7 +4,6 @@ package shop
 
 import (
 	"context"
-	"slices"
 	"sync"
 
 	"github.com/epistemer/auth"
@@ -40,8 +39,23 @@ type Product struct {
 // Order is a customer order with a decimal total and a status enum.
 type Order struct {
 	ID     ids.OrderID
+	Number string // what the customer quotes
 	Status models.OrderStatus
 	Total  decimal.Decimal
+}
+
+// View is the order as shop_order_view gives it.
+func (o Order) View() models.ShopOrderView {
+	return models.ShopOrderView{ID: int64(o.ID), Number: o.Number, Status: o.Status, Total: o.Total}
+}
+
+// CanCancel is the rule behind cancelling an order, for the button and for
+// CancelOrder: nil, or why it can't be.
+func CanCancel(status models.OrderStatus) error {
+	if status == models.OrderStatusCancelled {
+		return ErrOrderAlreadyCancelled
+	}
+	return nil
 }
 
 // Store holds products and orders in memory for the example app.
@@ -59,17 +73,10 @@ func NewStore() *Store {
 			{ID: 2, SKU: "TOY-BLOCKS", Name: "Building Blocks", Price: decimal.RequireFromString("19.99")},
 		},
 		orders: []Order{
-			{ID: 1, Status: models.OrderStatusPaid, Total: decimal.RequireFromString("24.50")},
-			{ID: 2, Status: models.OrderStatusPending, Total: decimal.RequireFromString("39.98")},
+			{ID: 1, Number: "TS-1001", Status: models.OrderStatusPaid, Total: decimal.RequireFromString("24.50")},
+			{ID: 2, Number: "TS-1002", Status: models.OrderStatusPending, Total: decimal.RequireFromString("39.98")},
 		},
 	}
-}
-
-// Products returns a snapshot of all products ordered by ID.
-func (s *Store) Products() []Product {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return slices.Clone(s.products)
 }
 
 // Product returns the product with id or ErrProductNotFound.
@@ -119,8 +126,8 @@ func (s *Store) CancelOrder(id ids.OrderID) (Order, error) {
 		if s.orders[i].ID != id {
 			continue
 		}
-		if s.orders[i].Status == models.OrderStatusCancelled {
-			return Order{}, ErrOrderAlreadyCancelled
+		if err := CanCancel(s.orders[i].Status); err != nil {
+			return Order{}, err
 		}
 		s.orders[i].Status = models.OrderStatusCancelled
 		return s.orders[i], nil

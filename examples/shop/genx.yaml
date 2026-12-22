@@ -19,6 +19,9 @@ producers:
   - name: admin-routes
     run: [go, tool, handlers, gen, -prefix, /admin, -out, internal/adminroutes, ./internal/admin]
     check: [go, tool, handlers, gen, -check, -prefix, /admin, -out, internal/adminroutes, ./internal/admin]
+    # The admin declares its tables on models' generated columns, so its
+    # package type-checks only once they are written.
+    after: [github.com/epistemer/models:labels, github.com/epistemer/models:enums, github.com/epistemer/models:views]
     emits:
       - internal/adminroutes/zz_adminroutes.routes.json
 
@@ -31,7 +34,7 @@ producers:
 use:
   - github.com/epistemer/handlers: [routes, labels, permissions]
   - github.com/epistemer/models:
-      generators: [labels, enums]
+      generators: [labels, enums, views]
       params:
         dir: internal/models
         table_prefix: shop_

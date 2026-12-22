@@ -1,0 +1,153 @@
+package admin
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/epistemer/errors"
+	"github.com/epistemer/handlers/examples/shop/internal/adminroutes"
+	"github.com/epistemer/handlers/examples/shop/internal/models"
+	"github.com/epistemer/handlers/examples/shop/internal/shop"
+	"github.com/epistemer/i18n"
+	"github.com/epistemer/ui"
+	"github.com/epistemer/ui/actions"
+	"github.com/epistemer/ui/components"
+	"github.com/epistemer/ui/elements"
+	"github.com/epistemer/ui/forms"
+	"github.com/epistemer/ui/layout"
+)
+
+var l10nBrand = i18n.Key("page.brand", "Toy Shop")
+
+templ shell(h *H, r *http.Request, title i18n.Ter, body templ.Component) {
+	@layout.Document(title).Head(h.Theme.Head()).ColorScheme(layout.ColorSchemeOf(r)) {
+		@layout.App() {
+			@layout.AppBrand {
+				{ l10nBrand.T(ctx) }
+			}
+			@layout.AppNav {
+				@navItem(r, adminroutes.Dashboard(), adminroutes.L10nDashboard)
+				@navItem(r, adminroutes.Products(), adminroutes.L10nProducts)
+				@navItem(r, adminroutes.Orders(), adminroutes.L10nOrders)
+				@navItem(r, adminroutes.Search(), adminroutes.L10nSearch)
+			}
+			@layout.AppBar {
+				@layout.ColorSchemeMenu(layout.ColorSchemeOf(r))
+			}
+			@layout.AppMain {
+				@layout.PageHeader(title)
+				@body
+			}
+		}
+	}
+}
+
+// navItem marks the current page. NavItem itself drops a link the guard
+// refuses.
+templ navItem(r *http.Request, to ui.Link, label i18n.Ter) {
+	@layout.NavItem(to).Current(r.URL.Path == to.URL()) {
+		{ label.T(ctx) }
+	}
+}
+
+templ authPage(h *H, r *http.Request, title i18n.Ter, submit actions.Bound, f *forms.Form) {
+	@layout.Document(title).Head(h.Theme.Head()).ColorScheme(layout.ColorSchemeOf(r)) {
+		@layout.Auth(title) {
+			@layout.AuthBrand {
+				{ l10nBrand.T(ctx) }
+			}
+			@layout.AuthBody {
+				@components.Form(submit, f)
+			}
+		}
+	}
+}
+
+templ signInPage(h *H, r *http.Request, f *signInForm) {
+	@authPage(h, r, adminroutes.L10nSignInPage, signIn.To(adminroutes.SignInSubmit()), f.Form)
+}
+
+templ codePage(h *H, r *http.Request, f *codeForm) {
+	@authPage(h, r, adminroutes.L10nSignInCode, signIn.To(adminroutes.SignInCode()), f.Form)
+}
+
+templ dashboardBody() {
+	@elements.List(
+		elements.Link(adminroutes.Products(), adminroutes.L10nProducts),
+		elements.Link(adminroutes.Orders(), adminroutes.L10nOrders),
+	)
+}
+
+templ productBody(p shop.Product) {
+	@components.DetailList() {
+		@components.DetailRow(models.L10nProduct_Id) {
+			{ strconv.FormatInt(int64(p.ID), 10) }
+		}
+		@components.DetailRow(models.L10nProduct_Sku) {
+			{ p.SKU }
+		}
+		@components.DetailRow(models.L10nProduct_Name) {
+			{ p.Name }
+		}
+		@components.DetailRow(models.L10nProduct_Price) {
+			@elements.Amount(i18n.Static(p.Price.StringFixed(2)))
+		}
+	}
+}
+
+templ statusBadge(o models.ShopOrderView) {
+	@elements.Badge().Tone(statusTone(o.Status)) {
+		{ o.Status.Label().T(ctx) }
+	}
+}
+
+templ orderBody(o models.ShopOrderView, items []actions.Item) {
+	@elements.Card() {
+		@elements.CardBody {
+			@components.DetailList() {
+				@components.DetailRow(models.L10nOrder_Number) {
+					{ o.Number }
+				}
+				@components.DetailRow(models.L10nOrder_Status) {
+					@statusBadge(o)
+				}
+				@components.DetailRow(models.L10nOrder_Total) {
+					@elements.Amount(i18n.Static(o.Total.StringFixed(2)))
+				}
+			}
+		}
+		@elements.CardFooter {
+			@components.ActionButtons(items)
+		}
+	}
+}
+
+templ searchBody(f *searchForm, pages []found) {
+	@components.Form(findRoutes.To(adminroutes.Search()), f.Form)
+	@elements.List(foundLinks(pages)...)
+}
+
+func foundLinks(pages []found) []templ.Component {
+	links := make([]templ.Component, len(pages))
+	for i, p := range pages {
+		links[i] = elements.Link(p.To, i18n.Static(p.Text))
+	}
+	return links
+}
+
+templ errorBody(err error) {
+	@elements.Alert().Tone(elements.Danger) {
+		{ errors.T(ctx, err) }
+	}
+	@elements.Button().Href(adminroutes.Dashboard()) {
+		{ adminroutes.L10nDashboard.T(ctx) }
+	}
+}
+
+templ errorToast(err error) {
+	@components.ToastSwap(components.Toast(errors.Public(err)).Tone(elements.Danger))
+}
+
+func statusText(status int) i18n.Ter {
+	return i18n.Static(strconv.Itoa(status) + " " + http.StatusText(status))
+}

@@ -33,6 +33,11 @@ jobs:
           go-version: ${{ matrix.go }}
           cache: true
 
+      # setup-go pins GOTOOLCHAIN to local. examples/shop needs Go 1.27, as ui
+      # does, so let the 1.26 jobs fetch it for that module.
+      - name: Let a module ask for a newer Go
+        run: echo "GOTOOLCHAIN=auto" >> "$GITHUB_ENV"
+
       - name: Check formatting (gofmt)
         run: |
           unformatted=$(gofmt -l .)

@@ -6,12 +6,19 @@ A complete example application showing `github.com/epistemer/handlers` working a
 - **i18n** (`main.go`, generated `zz_*_i18n.go`): bbolt-backed runtime translations and `tr.Middleware()` request locale resolution.
 - **errors** (`internal/shop`): declared domain errors (`errors.Key`) mapped to HTTP statuses and localized messages without leaking internal causes.
 - **auth** & **authguard** (`main.go`, `internal/admin`, `api`): cookie sessions on `/admin`, bearer JWT tokens on `/api/v1`, each on its own `http.ServeMux` and `auth.Load` middleware, plus `auth/access` permissions guarded by `authguard.New`.
-- **models** (`db/`, `sqlc.yaml`, `internal/models`): `sqlc` generates `internal/models` Go types and `codegen_request.json`; `models`' `labels` and `enums` generators run over the committed `codegen_request.json` (with no `check` command on the `sqlc` producer so CI skips building `sqlc`).
+- **models** (`db/`, `sqlc.yaml`, `internal/models`): `sqlc` generates `internal/models` Go types and `codegen_request.json`; `models`' `labels`, `enums` and `views` generators run over the committed `codegen_request.json` (with no `check` command on the `sqlc` producer so CI skips building `sqlc`).
 - **handlers** (`internal/admin`, `internal/adminroutes`, `api`, `apiroutes`):
-  - Admin HTML pages under `/admin` using `html/template`, generated `L10n*` label variables, generated URL builders, and a custom HTML `ErrorPage` via `handlers.WithErrors`.
+  - Admin pages under `/admin` that the app declares and [ui](https://github.com/epistemer/ui) renders: lists as `tables.Table` over models' generated columns, forms as `forms.Form`, changes as `actions.Action`. There is no HTML in `internal/admin`, and `TestAdminHasNoHTML` keeps it so. The guard is ui's gate too (`handlers.Gate`), so a link or an action the user can't reach isn't shown.
+  - An error page through `handlers.WithErrors`, and a toast across a redirect with `middleware.Flash`.
   - Global route search (`GET /admin/search?q=`) via `handlers.NewTable` and `Table.Search` with `authguard`.
   - JSON API under `/api/v1` generated from `api/openapi.yaml` by `oapi-codegen` (strict `std-http` server) and mounted with `apiroutes.Mount`.
 - **genx** (`genx.yaml`, `tools.go`, `genx.lock`): orchestrates `cfgx`, `handlers gen`, `handlers openapi`, `models`, and `i18n` in dependency order.
+
+The example runs without a database. `internal/shop/listing.go` answers the
+views' generated `Listings` interface in memory, and is the one file not to
+copy: an app calls the generated `ListShopOrderView`, which searches, filters
+and pages in SQL. For an app on PostgreSQL, with record types, remote selects
+and uploads, read [Confab's talks page](https://github.com/epistemer/example/blob/main/internal/admin/talks.go).
 
 ## Running
 
@@ -69,3 +76,5 @@ go tool handlers vet -strict ./...
    go tool handlers vet -strict ./...
    go test -race ./...
    ```
+
+4. **Declare what the page shows**: a list in `internal/admin/tables.go`, a form in `forms.go`, the page in `pages.templ` (`go generate ./...` runs templ, then genx). Write no HTML element: an element ui has no name for is a gap to report in [ui](https://github.com/epistemer/ui/issues).

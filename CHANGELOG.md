@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `examples/shop` declares its admin pages on ui (tables over models'
+  generated columns, forms and actions) and holds no HTML. It was written with
+  `html/template` strings, which readers copied. The README and the skill say
+  what to copy for a page. No package changes.
+
 ## [keyguard/v0.1.1] - 2026-12-21
 - **Fixed:** the wrong-key limiter keeps a client's keys in flight across
   windows: a new window let a second burst in beside the first and lost its

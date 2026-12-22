@@ -9,8 +9,10 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/epistemer/auth/access"
 	"github.com/epistemer/auth/authtest"
 	"github.com/epistemer/genx/genxtest"
+	"github.com/epistemer/handlers"
 	"github.com/epistemer/handlers/examples/shop/apiroutes"
 	"github.com/epistemer/handlers/examples/shop/internal/adminroutes"
 	"github.com/epistemer/handlers/examples/shop/internal/models"
@@ -39,6 +42,44 @@ func TestGenerated(t *testing.T) {
 func TestPublicRoutes(t *testing.T) {
 	handlerstest.AssertPublic(t, adminroutes.Routes, "sign_in", "sign_in.submit", "sign_in.code")
 	handlerstest.AssertPublic(t, apiroutes.Routes, "api.sign_in", "api.sign_in_code")
+}
+
+// TestTemplGenerated is TestGenerated for templ, which genx doesn't run.
+func TestTemplGenerated(t *testing.T) {
+	cmd := exec.Command("go", "tool", "templ", "generate", "-check")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("templ generate -check: %v\n%s\nrun go generate ./...", err, out)
+	}
+}
+
+var htmlTag = regexp.MustCompile(`</?[a-z][a-z0-9-]*[\s/>]`)
+
+// TestAdminHasNoHTML keeps the example an example: a page says what it shows
+// and ui writes the markup, so no file the app writes holds an element.
+func TestAdminHasNoHTML(t *testing.T) {
+	files, err := filepath.Glob("internal/admin/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_templ.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked++
+		for i, line := range strings.Split(string(b), "\n") {
+			if tag := htmlTag.FindString(line); tag != "" || strings.Contains(line, `"html/template"`) {
+				t.Errorf("%s:%d: hand-written HTML: %s", f, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+	if checked == 0 {
+		t.Error("no file checked")
+	}
 }
 
 func TestVet(t *testing.T) {
@@ -123,7 +164,11 @@ func newTestWorld(t *testing.T) *testWorld {
 	}
 
 	store := shop.NewStore()
-	h, err := newHandler(kit.Auth, ac, tr, store)
+	pages, err := newAdmin(tr, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHandler(pages, kit.Auth, ac)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +307,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Unauthenticated request -> 401 in ErrorPage HTML format.
+	// Unauthenticated request -> 401 through ErrorPage.
 	anon := w.browser()
 	resp, err := anon.Get(w.srv.URL + adminroutes.Order(1).URL())
 	if err != nil {
@@ -275,7 +320,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("anon Content-Type = %q, want text/html", ct)
 	}
-	if !strings.Contains(body, "<h1>401 Unauthorized</h1>") {
+	if !strings.Contains(body, "401 Unauthorized") {
 		t.Errorf("anon error page = %q", body)
 	}
 
@@ -298,7 +343,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "<h1>403 Forbidden</h1>") {
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "403 Forbidden") {
 		t.Errorf("omar orders list = (%d, %q), want 403 error page", resp.StatusCode, body)
 	}
 
@@ -307,7 +352,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "<h1>403 Forbidden</h1>") {
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "403 Forbidden") {
 		t.Errorf("omar order detail = (%d, %q), want 403 error page", resp.StatusCode, body)
 	}
 
@@ -330,7 +375,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "<h1>403 Forbidden</h1>") {
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "403 Forbidden") {
 		t.Errorf("tariq order detail = (%d, %q), want 403 error page", resp.StatusCode, body)
 	}
 
@@ -397,6 +442,77 @@ func TestAdminPagesAndAuth(t *testing.T) {
 	body = readBody(t, resp)
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "order already cancelled") {
 		t.Errorf("double cancel = (%d, %q), want 409 'order already cancelled'", resp.StatusCode, body)
+	}
+}
+
+// The lists are declared tables: the address carries the search and the
+// filters, and a row's actions follow the guard and the order's state.
+func TestAdminLists(t *testing.T) {
+	w := newTestWorld(t)
+	get := func(c *http.Client, path string) string {
+		t.Helper()
+		resp, err := c.Get(w.srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readBody(t, resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, resp.StatusCode)
+		}
+		return body
+	}
+	link := func(l handlers.Link) string { return `"` + l.URL() + `"` }
+
+	sara := w.browser()
+	w.signInAdmin(sara, "sara@toyshop.example")
+	all := get(sara, adminroutes.Orders().URL())
+	if !strings.Contains(all, link(adminroutes.Order(1))) || !strings.Contains(all, link(adminroutes.Order(2))) {
+		t.Error("the list doesn't link both orders")
+	}
+	if !strings.Contains(all, link(adminroutes.OrderCancel(1))) {
+		t.Error("sara may cancel orders, but the list has no cancel action")
+	}
+	paid := get(sara, adminroutes.Orders().URL()+"?status="+string(models.OrderStatusPaid))
+	if !strings.Contains(paid, link(adminroutes.Order(1))) || strings.Contains(paid, link(adminroutes.Order(2))) {
+		t.Error("status=paid should list order 1 and not order 2")
+	}
+	toys := get(sara, adminroutes.Products().URL()+"?q=TRAIN")
+	if !strings.Contains(toys, "Wooden Train") || strings.Contains(toys, "Building Blocks") {
+		t.Error("q=TRAIN should list the train alone")
+	}
+
+	// Tariq may read orders and nothing else: the same declaration shows no
+	// cancel action.
+	tariq := w.browser()
+	w.signInAdmin(tariq, "tariq@toyshop.example")
+	if body := get(tariq, adminroutes.Orders().URL()); strings.Contains(body, adminroutes.OrderCancel(1).URL()) {
+		t.Error("tariq may not cancel orders, but the list offers it")
+	}
+}
+
+// A refused sign-in shows the form again with the reason, not an error page.
+func TestSignInRefused(t *testing.T) {
+	w := newTestWorld(t)
+	for _, tt := range []struct {
+		login, password string
+		status          int
+	}{
+		{"sara@toyshop.example", "not the password", http.StatusUnauthorized},
+		{"", "", http.StatusUnprocessableEntity},
+	} {
+		resp, err := w.browser().PostForm(w.srv.URL+adminroutes.SignInSubmit().URL(), url.Values{
+			"login": {tt.login}, "password": {tt.password},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readBody(t, resp)
+		if resp.StatusCode != tt.status || !strings.Contains(body, `name="login"`) {
+			t.Errorf("sign in as %q = (%d, %q), want %d and the form", tt.login, resp.StatusCode, body, tt.status)
+		}
+		if tt.password != "" && strings.Contains(body, tt.password) {
+			t.Error("the page shows the password")
+		}
 	}
 }
 
@@ -510,7 +626,7 @@ func TestSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `data-key="products.list"`) || strings.Contains(body, `data-key="orders.list"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"/admin/products"`) || strings.Contains(body, `"/admin/orders"`) {
 		t.Errorf("omar empty search should show products and hide orders: %q", body)
 	}
 
@@ -525,7 +641,7 @@ func TestSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `data-key="orders.list"`) || !strings.Contains(body, "Commandes") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"/admin/orders"`) || !strings.Contains(body, "Commandes") {
 		t.Errorf("sara search 'commandes' = (%d, %q)", resp.StatusCode, body)
 	}
 }
@@ -534,8 +650,8 @@ func TestModelsAndSettingsLabels(t *testing.T) {
 	tr := i18ntest.New(t, sourceLocale)
 	ctxEN := i18ntest.Context(t, tr, "en")
 
-	if got := models.OrderStatusPaid.Label().T(ctxEN); got != "paid" {
-		t.Errorf("OrderStatusPaid label = %q, want paid", got)
+	if got := models.OrderStatusPaid.Label().T(ctxEN); got != "Paid" {
+		t.Errorf("OrderStatusPaid label = %q, want Paid", got)
 	}
 	if got := models.L10nProduct.T(ctxEN); got != "Product" {
 		t.Errorf("L10nProduct = %q, want Product", got)

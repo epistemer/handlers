@@ -15,7 +15,10 @@ caller has its own guard (A18, API keys through `keyguard`). Lines marked
 v0.8.0 describe what it removed. Look at `go.mod`; if newer, read
 `CHANGELOG.md` in https://github.com/epistemer/handlers. `docs/interface.md`
 is the locked contract and `examples/shop` is a complete app with end-to-end
-tests; **the contract is `docs/interface.md`; when this skill and that file
+tests. For how a page is written, copy its `internal/admin` or Confab's talks
+page (`internal/admin/talks.go` in https://github.com/epistemer/example): a page
+declares tables, forms and actions, ui renders them, and the app holds no HTML.
+**the contract is `docs/interface.md`; when this skill and that file
 disagree, the file wins**. Load the `genx`, `i18n`, `errors`, and `auth`
 skills too.
 

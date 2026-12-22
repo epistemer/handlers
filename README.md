@@ -214,8 +214,8 @@ bearer scheme, `Mount` asks for a `handlers.SessionGuard`, which
 answers from the key owner's own record. A spec that lists both is an
 error: give each kind of caller its own document.
 
-See [examples/shop](examples/shop) for a complete application with admin pages,
-an OpenAPI server (`oapi-codegen`), `Table.Search`, localized error pages,
+See [examples/shop](examples/shop) for a complete application with admin pages
+declared on [ui](https://github.com/epistemer/ui) (no HTML), an OpenAPI server (`oapi-codegen`), `Table.Search`, localized error pages,
 `cfgx`, `models` and end-to-end tests.
 
 ### CI
@@ -242,7 +242,7 @@ go tool handlers vet -strict -baseline origin/main ./...
 | | |
 |---|---|
 | [docs/interface.md](docs/interface.md) | The locked contract: directives, diagnostics, commands, generated Go and runtime API |
-| [examples/shop](examples/shop) | Complete example application (admin, API, search, auth, i18n, models, tests) |
+| [examples/shop](examples/shop) | Complete example application (admin pages on ui, API, search, auth, i18n, models, tests) |
 | [docs/api-review.md](docs/api-review.md) | Every exported identifier, generated symbol and command flag against the contract |
 | [CHANGELOG.md](CHANGELOG.md) | Changes by version |
 | [docs/adr/0001-routes-domain.md](docs/adr/0001-routes-domain.md) | Architecture decision records (`docs/adr/`) |

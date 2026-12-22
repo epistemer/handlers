@@ -1,6 +1,6 @@
 module github.com/epistemer/handlers/examples/shop
 
-go 1.26.0
+go 1.27.0
 
 replace (
 	github.com/epistemer/handlers => ../..
@@ -10,6 +10,7 @@ replace (
 )
 
 tool (
+	github.com/a-h/templ/cmd/templ
 	github.com/epistemer/cfgx/cmd/cfgx
 	github.com/epistemer/genx/cmd/genx
 	github.com/epistemer/handlers/cmd/handlers
@@ -18,18 +19,21 @@ tool (
 )
 
 require (
+	github.com/a-h/templ v0.3.1118
 	github.com/epistemer/auth v0.5.0
 	github.com/epistemer/auth/authschema v0.3.0
 	github.com/epistemer/cfgx v0.2.0
 	github.com/epistemer/errors v0.1.0
-	github.com/epistemer/genx v0.2.0
+	github.com/epistemer/genx v0.3.0
 	github.com/epistemer/handlers v0.9.0
 	github.com/epistemer/handlers/authguard v0.0.0-00010101000000-000000000000
 	github.com/epistemer/handlers/openapi v0.0.0-00010101000000-000000000000
 	github.com/epistemer/i18n v0.3.1
 	github.com/epistemer/i18n/i18nschema v0.1.0
-	github.com/epistemer/models v0.3.0
+	github.com/epistemer/models v0.7.0
+	github.com/epistemer/ui v0.11.2-0.20261222204700-3a800aedc84c
 	github.com/getkin/kin-openapi v0.153.0
+	github.com/jackc/pgx/v5 v5.7.4
 	github.com/oapi-codegen/runtime v1.9.0
 	github.com/shopspring/decimal v1.4.0
 	github.com/spf13/cobra v1.10.2
@@ -39,14 +43,21 @@ require (
 require (
 	cel.dev/expr v0.19.1 // indirect
 	filippo.io/edwards25519 v1.1.0 // indirect
+	github.com/a-h/parse v0.0.42 // indirect
+	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
+	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
+	github.com/cli/browser v1.3.0 // indirect
 	github.com/cubicdaiya/gonp v1.0.4 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/dprotaso/go-yit v0.0.0-20220510233725-9ba8df137936 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/epistemer/handlers/cmd v0.0.0-00010101000000-000000000000 // indirect
+	github.com/epistemer/htmz/embed v0.1.0 // indirect
+	github.com/fatih/color v1.19.0 // indirect
 	github.com/fatih/structtag v1.2.0 // indirect
+	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/go-openapi/jsonpointer v0.23.1 // indirect
 	github.com/go-openapi/swag/jsonname v0.26.0 // indirect
 	github.com/go-sql-driver/mysql v1.9.2 // indirect
@@ -57,10 +68,11 @@ require (
 	github.com/itchyny/timefmt-go v0.1.9 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
-	github.com/jackc/pgx/v5 v5.7.4 // indirect
 	github.com/jackc/puddle/v2 v2.2.2 // indirect
 	github.com/jinzhu/inflection v1.0.0 // indirect
+	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
+	github.com/natefinch/atomic v1.0.1 // indirect
 	github.com/ncruces/go-strftime v0.1.9 // indirect
 	github.com/oapi-codegen/oapi-codegen/v2 v2.8.2 // indirect
 	github.com/pganalyze/pg_query_go/v6 v6.1.0 // indirect
@@ -103,4 +115,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.9.1 // indirect
 	modernc.org/sqlite v1.37.0 // indirect
+	rsc.io/qr v0.2.0 // indirect
 )
