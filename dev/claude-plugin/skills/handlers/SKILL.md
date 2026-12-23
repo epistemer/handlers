@@ -650,9 +650,8 @@ link. ui's `ui/palette` does all of this for a command palette.
   route with no key is 401 (`keyguard.ErrNoKey`), a wrong or revoked key
   401, no scope or no right 403, ten wrong keys a minute from one client 429
   (`keyguard.Limit`, `keyguard.Client` behind a proxy; since keyguard/v0.1.1
-  keys still being checked when a minute ends count in the next one, and a
-  wrong one among them counts against it, so a burst can't straddle two
-  minutes), a store that is down
+  a key still being checked when a minute ends stays counted, and a wrong
+  one then counts in the new minute), a store that is down
   503 (`keyguard.ErrUnavailable`); the handler reads
   `keyguard.KeyFrom(r.Context())`. `keyguard` refuses, at mount, a session
   route, a page and a route with a window. In tests, wrap the fake as

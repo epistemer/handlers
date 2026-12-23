@@ -8,8 +8,9 @@ taken for you, what's next, and what's waiting on you.
 - The skill's two lines on releases said `keyguard/v0.1.0`, and its limiter
   line didn't say what v0.1.1 changed. An app on v0.1.1, as zaynpay is,
   failed neozp's `tools/agents/check` with the newest copy of the skill. Both
-  copies and the dev plugin's now name v0.1.1 and say that keys still being
-  checked when a minute ends count in the next one.
+  copies and the dev plugin's now name v0.1.1 and say that a key still
+  being checked when a minute ends stays counted, and a wrong one then counts
+  in the new minute.
 - **Postmortem.** keyguard v0.1.1 was tagged on 2026-12-21 with its
   changelog entry and not the skill's line. `tools/agents/check -release
   <tag>` refuses that, but this repository's CI only gained its `Skills`
