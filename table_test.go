@@ -156,13 +156,13 @@ func (s stubErrGuard) Admit(*http.Request) (func(handlers.Route) bool, error) {
 func setupTestTranslator(t testing.TB) *i18n.Translator {
 	t.Helper()
 	tr := i18ntest.New(t, i18n.Locale{Code: "en", NativeName: "English"})
-	if err := tr.CreateLocale(i18n.Locale{Code: "fr", NativeName: "Français"}); err != nil {
+	if err := tr.CreateLocale(i18n.Locale{Code: "fr", NativeName: "Fran\u00e7ais"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Set("fr", "route.tbltest.home", "Bienvenue à la maison"); err != nil {
+	if err := tr.Set("fr", "route.tbltest.home", "Bienvenue \u00e0 la maison"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Set("fr", "route.tbltest.settings", "Paramètres utilisateur"); err != nil {
+	if err := tr.Set("fr", "route.tbltest.settings", "Param\u00e8tres utilisateur"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.Set("fr", "route.tbltest.billing", "Facturation"); err != nil {
@@ -213,8 +213,8 @@ func TestSearch(t *testing.T) {
 		if hits[0].Route.Key != "tbltest.home" {
 			t.Errorf("hit route key = %q, want tbltest.home", hits[0].Route.Key)
 		}
-		if hits[0].Text != "Bienvenue à la maison" {
-			t.Errorf("hit text = %q, want 'Bienvenue à la maison'", hits[0].Text)
+		if hits[0].Text != "Bienvenue \u00e0 la maison" {
+			t.Errorf("hit text = %q, want 'Bienvenue \u00e0 la maison'", hits[0].Text)
 		}
 
 		// Matching the source text ("Welcome Home") while in "fr"
@@ -228,14 +228,14 @@ func TestSearch(t *testing.T) {
 		if hits[0].Route.Key != "tbltest.home" {
 			t.Errorf("hit route key = %q, want tbltest.home", hits[0].Route.Key)
 		}
-		if hits[0].Text != "Bienvenue à la maison" {
-			t.Errorf("hit text = %q, want 'Bienvenue à la maison'", hits[0].Text)
+		if hits[0].Text != "Bienvenue \u00e0 la maison" {
+			t.Errorf("hit text = %q, want 'Bienvenue \u00e0 la maison'", hits[0].Text)
 		}
 	})
 
 	t.Run("ignores case", func(t *testing.T) {
 		reqFR := httptest.NewRequest("GET", "/", nil).WithContext(i18ntest.Context(t, tr, "fr"))
-		for _, term := range []string{"BIENVENUE", "bIeNvEnUe", "WELCOME", "wElCoMe", "PARAMÈTRES", "paramètres"} {
+		for _, term := range []string{"BIENVENUE", "bIeNvEnUe", "WELCOME", "wElCoMe", "PARAM\u00c8TRES", "param\u00e8tres"} {
 			hits, err := tbl.Search(reqFR, handlerstest.Guard{Session: true}, tr, handlers.Query{Text: term})
 			if err != nil {
 				t.Fatalf("Search(%q) failed: %v", term, err)

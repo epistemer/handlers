@@ -202,10 +202,10 @@ func (c *testClient) initialize(encodings []string) InitializeResult {
 }
 
 func TestInitializeNegotiationAndPositions(t *testing.T) {
-	// Line with non-ASCII character (é = 2 UTF-8 bytes, 1 UTF-16 code unit; 😀 = 4 UTF-8 bytes, 2 UTF-16 code units).
-	// "//h:desc café 😀\n//h:method BAD\n" -> line 0 has non-ASCII, line 1 has error;
-	// Also test a diagnostic ON a non-ASCII line itself: "//h:auth café😀" (unsupported auth value).
-	src := "package admin\n\nimport \"net/http\"\n\ntype H struct{}\n\n//h:key k1\n//h:method GET\n//h:path /a\n//h:desc A\n//h:auth café😀\nfunc (h *H) A(w http.ResponseWriter, r *http.Request) error { return nil }\n"
+	// Line with non-ASCII character (U+00E9 = 2 UTF-8 bytes, 1 UTF-16 code unit; 😀 = 4 UTF-8 bytes, 2 UTF-16 code units).
+	// "//h:desc caf\u00e9 😀\n//h:method BAD\n" -> line 0 has non-ASCII, line 1 has error;
+	// Also test a diagnostic ON a non-ASCII line itself: "//h:auth caf\u00e9😀" (unsupported auth value).
+	src := "package admin\n\nimport \"net/http\"\n\ntype H struct{}\n\n//h:key k1\n//h:method GET\n//h:path /a\n//h:desc A\n//h:auth caf\u00e9😀\nfunc (h *H) A(w http.ResponseWriter, r *http.Request) error { return nil }\n"
 
 	dir := t.TempDir()
 	filePath := filepath.Join(dir, "handlers.go")
@@ -214,7 +214,7 @@ func TestInitializeNegotiationAndPositions(t *testing.T) {
 	}
 	uri := pathToURI(filePath)
 
-	line10 := "//h:auth café😀"
+	line10 := "//h:auth caf\u00e9😀"
 	wantUTF8End := len(line10)
 	wantUTF16End := utf16Len(line10)
 
