@@ -6,7 +6,7 @@ description: How to use handlers (github.com/epistemer/handlers), neozp's route 
 # Using handlers
 
 Written for **handlers v0.9.0** (2026-12-21), with `cmd/v0.9.0`,
-`authguard/v0.9.0`, `openapi/v0.9.0` and `keyguard/v0.1.0`, on `genx v0.2.0`,
+`authguard/v0.9.0`, `openapi/v0.9.0` and `keyguard/v0.1.1`, on `genx v0.2.0`,
 `i18n v0.3.1`, `errors v0.1.0`, and (for `authguard` and `keyguard`)
 `auth v0.5.0` and `auth/apikey v0.2.0`. v0.9.0 is breaking: the route table
 carries the permission itself (A15, one import form
@@ -22,7 +22,7 @@ declares tables, forms and actions, ui renders them, and the app holds no HTML.
 disagree, the file wins**. Load the `genx`, `i18n`, `errors`, and `auth`
 skills too.
 
-Release tags this skill is written for: `v0.9.0`, `authguard/v0.9.0`, `cmd/v0.9.0`, `keyguard/v0.1.0`, `openapi/v0.9.0`.
+Release tags this skill is written for: `v0.9.0`, `authguard/v0.9.0`, `cmd/v0.9.0`, `keyguard/v0.1.1`, `openapi/v0.9.0`.
 
 ## The model
 
@@ -649,7 +649,10 @@ link. ui's `ui/palette` does all of this for a command palette.
   from staff groups. Run `keyguardtest.Run` on that store. A permission
   route with no key is 401 (`keyguard.ErrNoKey`), a wrong or revoked key
   401, no scope or no right 403, ten wrong keys a minute from one client 429
-  (`keyguard.Limit`, `keyguard.Client` behind a proxy), a store that is down
+  (`keyguard.Limit`, `keyguard.Client` behind a proxy; since keyguard/v0.1.1
+  keys still being checked when a minute ends count in the next one, and a
+  wrong one among them counts against it, so a burst can't straddle two
+  minutes), a store that is down
   503 (`keyguard.ErrUnavailable`); the handler reads
   `keyguard.KeyFrom(r.Context())`. `keyguard` refuses, at mount, a session
   route, a page and a route with a window. In tests, wrap the fake as
