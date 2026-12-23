@@ -3,6 +3,15 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-23 - The skill names keyguard v0.1.1
+
+- The skill's two lines on releases said `keyguard/v0.1.0`. An app on v0.1.1,
+  as zaynpay is, failed neozp's `tools/agents/check` with the newest copy of
+  the skill.
+- **Postmortem.** The release of keyguard v0.1.1 (2026-12-21) added its
+  changelog entry and not the skill's line. `tools/agents/check -release <tag>`
+  refuses that, and it wasn't run before the tag. AGENTS.md asks for it.
+
 ## 2026-12-22 — The toy shop's admin pages on ui
 
 - `examples/shop/internal/admin` was one file of `html/template` strings and

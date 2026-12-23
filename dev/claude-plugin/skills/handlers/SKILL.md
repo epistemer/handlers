@@ -6,7 +6,7 @@ description: How to use handlers (github.com/epistemer/handlers), neozp's route 
 # Using handlers
 
 Written for **handlers v0.9.0** (2026-12-21), with `cmd/v0.9.0`,
-`authguard/v0.9.0`, `openapi/v0.9.0` and `keyguard/v0.1.0`, on `genx v0.2.0`,
+`authguard/v0.9.0`, `openapi/v0.9.0` and `keyguard/v0.1.1`, on `genx v0.2.0`,
 `i18n v0.3.1`, `errors v0.1.0`, and (for `authguard` and `keyguard`)
 `auth v0.5.0` and `auth/apikey v0.2.0`. v0.9.0 is breaking: the route table
 carries the permission itself (A15, one import form
@@ -22,7 +22,7 @@ declares tables, forms and actions, ui renders them, and the app holds no HTML.
 disagree, the file wins**. Load the `genx`, `i18n`, `errors`, and `auth`
 skills too.
 
-Release tags this skill is written for: `v0.9.0`, `authguard/v0.9.0`, `cmd/v0.9.0`, `keyguard/v0.1.0`, `openapi/v0.9.0`.
+Release tags this skill is written for: `v0.9.0`, `authguard/v0.9.0`, `cmd/v0.9.0`, `keyguard/v0.1.1`, `openapi/v0.9.0`.
 
 ## The model
 
