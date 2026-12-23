@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +22,9 @@ import (
 	"github.com/epistemer/auth/access"
 	"github.com/epistemer/auth/authtest"
 	"github.com/epistemer/genx/genxtest"
+	"github.com/epistemer/handlers"
 	"github.com/epistemer/handlers/examples/shop/apiroutes"
+	"github.com/epistemer/handlers/examples/shop/internal/admin"
 	"github.com/epistemer/handlers/examples/shop/internal/adminroutes"
 	"github.com/epistemer/handlers/examples/shop/internal/models"
 	"github.com/epistemer/handlers/examples/shop/internal/settings"
@@ -27,6 +32,7 @@ import (
 	"github.com/epistemer/handlers/handlerstest"
 	"github.com/epistemer/i18n"
 	"github.com/epistemer/i18n/i18ntest"
+	"github.com/epistemer/models/listing"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -39,6 +45,44 @@ func TestGenerated(t *testing.T) {
 func TestPublicRoutes(t *testing.T) {
 	handlerstest.AssertPublic(t, adminroutes.Routes, "sign_in", "sign_in.submit", "sign_in.code")
 	handlerstest.AssertPublic(t, apiroutes.Routes, "api.sign_in", "api.sign_in_code")
+}
+
+// TestTemplGenerated is TestGenerated for templ, which genx doesn't run.
+func TestTemplGenerated(t *testing.T) {
+	cmd := exec.Command("go", "tool", "templ", "generate", "-check")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("templ generate -check: %v\n%s\nrun go generate ./...", err, out)
+	}
+}
+
+var htmlTag = regexp.MustCompile(`</?[a-z][a-z0-9-]*[\s/>]`)
+
+// TestAdminHasNoHTML keeps the example an example: a page says what it shows
+// and ui writes the markup, so no file the app writes holds an element.
+func TestAdminHasNoHTML(t *testing.T) {
+	files, err := filepath.Glob("internal/admin/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_templ.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked++
+		for i, line := range strings.Split(string(b), "\n") {
+			if tag := htmlTag.FindString(line); tag != "" || strings.Contains(line, `"html/template"`) {
+				t.Errorf("%s:%d: hand-written HTML: %s", f, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+	if checked == 0 {
+		t.Error("no file checked")
+	}
 }
 
 func TestVet(t *testing.T) {
@@ -54,6 +98,7 @@ type testWorld struct {
 	ac    *access.Access
 	tr    *i18n.Translator
 	store *shop.Store
+	pages *admin.H
 	srv   *httptest.Server
 }
 
@@ -76,7 +121,9 @@ func newTestWorld(t *testing.T) *testWorld {
 		t.Fatal(err)
 	}
 
-	kit := authtest.New(t)
+	// As run wires it: what auth itself refuses gets the staff's error page.
+	var pages *admin.H
+	kit := authtest.New(t, auth.WithReject(func(w http.ResponseWriter, r *http.Request, err error) { pages.ErrorPage(w, r, err) }))
 	// Align the fake clock with wall time so http.CookieJar does not drop
 	// flow/session cookies whose MaxAge/Expires come from the test clock.
 	kit.Clock.Advance(time.Since(kit.Clock.Now()))
@@ -123,7 +170,11 @@ func newTestWorld(t *testing.T) *testWorld {
 	}
 
 	store := shop.NewStore()
-	h, err := newHandler(kit.Auth, ac, tr, store)
+	pages, err = newAdmin(tr, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHandler(pages, kit.Auth, ac)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +188,7 @@ func newTestWorld(t *testing.T) *testWorld {
 		ac:    ac,
 		tr:    tr,
 		store: store,
+		pages: pages,
 		srv:   srv,
 	}
 }
@@ -262,7 +314,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Unauthenticated request -> 401 in ErrorPage HTML format.
+	// Unauthenticated request -> 401 through ErrorPage.
 	anon := w.browser()
 	resp, err := anon.Get(w.srv.URL + adminroutes.Order(1).URL())
 	if err != nil {
@@ -275,8 +327,11 @@ func TestAdminPagesAndAuth(t *testing.T) {
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("anon Content-Type = %q, want text/html", ct)
 	}
-	if !strings.Contains(body, "<h1>401 Unauthorized</h1>") {
-		t.Errorf("anon error page = %q", body)
+	if !strings.Contains(body, "401 Unauthorized") || !strings.Contains(body, `href="`+adminroutes.SignInPage().URL()+`"`) {
+		t.Errorf("anon error page doesn't say 401 and offer the sign-in: %q", body)
+	}
+	if strings.Contains(body, `href="`+adminroutes.Dashboard().URL()+`"`) {
+		t.Errorf("anon error page offers the dashboard: %q", body)
 	}
 
 	// Public sign-in page is accessible without a session.
@@ -298,7 +353,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "<h1>403 Forbidden</h1>") {
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "403 Forbidden") {
 		t.Errorf("omar orders list = (%d, %q), want 403 error page", resp.StatusCode, body)
 	}
 
@@ -307,7 +362,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "<h1>403 Forbidden</h1>") {
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "403 Forbidden") {
 		t.Errorf("omar order detail = (%d, %q), want 403 error page", resp.StatusCode, body)
 	}
 
@@ -330,7 +385,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "<h1>403 Forbidden</h1>") {
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "403 Forbidden") {
 		t.Errorf("tariq order detail = (%d, %q), want 403 error page", resp.StatusCode, body)
 	}
 
@@ -386,7 +441,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "cancelled") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "The order was cancelled.") {
 		t.Errorf("cancel order 1 = (%d, %q)", resp.StatusCode, body)
 	}
 
@@ -397,6 +452,120 @@ func TestAdminPagesAndAuth(t *testing.T) {
 	body = readBody(t, resp)
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "order already cancelled") {
 		t.Errorf("double cancel = (%d, %q), want 409 'order already cancelled'", resp.StatusCode, body)
+	}
+}
+
+// The lists are declared tables: the address carries the search and the
+// filters, and a row's actions follow the guard and the order's state.
+func TestAdminLists(t *testing.T) {
+	w := newTestWorld(t)
+	get := func(c *http.Client, path string) string {
+		t.Helper()
+		resp, err := c.Get(w.srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readBody(t, resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, resp.StatusCode)
+		}
+		return body
+	}
+	link := func(l handlers.Link) string { return `"` + l.URL() + `"` }
+
+	sara := w.browser()
+	w.signInAdmin(sara, "sara@toyshop.example")
+	all := get(sara, adminroutes.Orders().URL())
+	if !strings.Contains(all, link(adminroutes.Order(1))) || !strings.Contains(all, link(adminroutes.Order(2))) {
+		t.Error("the list doesn't link both orders")
+	}
+	if !strings.Contains(all, link(adminroutes.OrderCancel(1))) {
+		t.Error("sara may cancel orders, but the list has no cancel action")
+	}
+	paid := get(sara, adminroutes.Orders().URL()+"?status="+string(models.OrderStatusPaid))
+	if !strings.Contains(paid, link(adminroutes.Order(1))) || strings.Contains(paid, link(adminroutes.Order(2))) {
+		t.Error("status=paid should list order 1 and not order 2")
+	}
+	toys := get(sara, adminroutes.Products().URL()+"?q=TRAIN")
+	// By their links: the search's words are marked inside a name.
+	if !strings.Contains(toys, link(adminroutes.Product(1))) || strings.Contains(toys, link(adminroutes.Product(2))) {
+		t.Error("q=TRAIN should list the train alone")
+	}
+
+	// Tariq may read orders and nothing else: the same declaration shows no
+	// cancel action.
+	tariq := w.browser()
+	w.signInAdmin(tariq, "tariq@toyshop.example")
+	if body := get(tariq, adminroutes.Orders().URL()); strings.Contains(body, adminroutes.OrderCancel(1).URL()) {
+		t.Error("tariq may not cancel orders, but the list offers it")
+	}
+}
+
+// A refused sign-in shows the form again with the reason, not an error page.
+func TestSignInRefused(t *testing.T) {
+	w := newTestWorld(t)
+	for _, tt := range []struct {
+		login, password string
+		status          int
+	}{
+		{"sara@toyshop.example", "not the password", http.StatusUnauthorized},
+		{"", "", http.StatusUnprocessableEntity},
+	} {
+		resp, err := w.browser().PostForm(w.srv.URL+adminroutes.SignInSubmit().URL(), url.Values{
+			"login": {tt.login}, "password": {tt.password},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readBody(t, resp)
+		if resp.StatusCode != tt.status || !strings.Contains(body, `name="login"`) {
+			t.Errorf("sign in as %q = (%d, %q), want %d and the form", tt.login, resp.StatusCode, body, tt.status)
+		}
+		if tt.password != "" && strings.Contains(body, tt.password) {
+			t.Error("the page shows the password")
+		}
+	}
+}
+
+// A code can't finish a sign-in that has expired: the page starts it over.
+func TestSignInExpired(t *testing.T) {
+	w := newTestWorld(t)
+	c := w.browser()
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		resp, err := c.PostForm(w.srv.URL+path, form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, readBody(t, resp)
+	}
+	if code, body := post(adminroutes.SignInSubmit().URL(), url.Values{"login": {"sara@toyshop.example"}, "password": {testPassword}}); code != http.StatusOK || !strings.Contains(body, `name="code"`) {
+		t.Fatalf("sign in = (%d, %q), want the code form", code, body)
+	}
+	w.kit.Clock.Advance(24 * time.Hour)
+	if code, body := post(adminroutes.SignInCode().URL(), url.Values{"code": {"123456"}}); code != handlers.Status(auth.ErrFlowExpired) || !strings.Contains(body, `name="login"`) {
+		t.Errorf("code after expiry = (%d, %q), want the sign-in form", code, body)
+	}
+}
+
+// The store stands in for the generated SQL, so it refuses what that would.
+func TestStoreListing(t *testing.T) {
+	s := shop.NewStore()
+	for name, q := range map[string]listing.Query{
+		"unknown search column": {Search: "x", SearchIn: []string{"nope"}},
+		"unknown filter column": {Filters: []listing.Filter{{Column: "nope", Op: listing.Eq, Value: "x"}}},
+		"unknown sort column":   {Sort: []listing.Sort{{Column: "nope"}}},
+		"another operator":      {Filters: []listing.Filter{{Column: "status", Op: listing.Ne, Value: "paid"}}},
+		"negative offset":       {Offset: -1},
+		"negative limit":        {Limit: -1},
+	} {
+		if _, _, err := s.ListShopOrderView(t.Context(), q); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	rows, total, err := s.ListShopOrderView(t.Context(), listing.Query{NoTotal: true, Offset: 1})
+	if err != nil || total != -1 || len(rows) != 1 {
+		t.Errorf("NoTotal = (%d rows, %d, %v), want 1 row and -1", len(rows), total, err)
 	}
 }
 
@@ -425,6 +594,26 @@ func TestAPISurface(t *testing.T) {
 	code, _ := decodeErr(t, resp)
 	if resp.StatusCode != http.StatusUnauthorized || code != "errors.auth.no_session" {
 		t.Errorf("no bearer = (%d, %q)", resp.StatusCode, code)
+	}
+
+	// A made-up bearer, and a request that another site sent with a cookie: the
+	// API answers both in JSON, never with the staff's error page.
+	forged, _ := http.NewRequest("POST", w.srv.URL+apiroutes.SignIn().URL(), strings.NewReader("{}"))
+	forged.Header.Set("Content-Type", "application/json")
+	forged.Header.Set("Cookie", "__Host-session=made-up")
+	forged.Header.Set("Sec-Fetch-Site", "cross-site")
+	forged.Header.Set("Origin", "https://elsewhere.example")
+	made, _ := http.NewRequest("GET", w.srv.URL+apiroutes.GetMe().URL(), nil)
+	made.Header.Set("Authorization", "Bearer made-up")
+	for name, req := range map[string]*http.Request{"forged": forged, "made-up bearer": made} {
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ct := resp.Header.Get("Content-Type")
+		if code, _ := decodeErr(t, resp); resp.StatusCode < 400 || code == "" || !strings.HasPrefix(ct, "application/json") {
+			t.Errorf("%s = (%d, %q, %q)", name, resp.StatusCode, code, ct)
+		}
 	}
 
 	// Omar has a valid bearer token, no orders.read permission -> 403 on orders, 200 on /me (x-auth: session).
@@ -492,41 +681,42 @@ func TestSearch(t *testing.T) {
 	omar := w.browser()
 	w.signInAdmin(omar, "omar@toyshop.example")
 
-	req, _ := http.NewRequest("GET", w.srv.URL+adminroutes.Search().URL()+"?q=produits", nil)
-	req.Header.Set("Accept-Language", "fr")
-	resp, err := omar.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	// search answers what the page lists under its form. The navigation links
+	// the same pages, so the whole page would prove nothing.
+	search := func(c *http.Client, q string) string {
+		t.Helper()
+		req, _ := http.NewRequest("GET", w.srv.URL+adminroutes.Search().URL()+"?q="+q, nil)
+		req.Header.Set("Accept-Language", "fr")
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readBody(t, resp)
+		_, main, ok := strings.Cut(body, "<main")
+		_, results, found := strings.Cut(main, "</form>")
+		if resp.StatusCode != http.StatusOK || !ok || !found {
+			t.Fatalf("search %q = (%d, %q), want a page with a form in main", q, resp.StatusCode, body)
+		}
+		results, _, _ = strings.Cut(results, "</main>")
+		return results
 	}
-	body := readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Produits") {
-		t.Errorf("omar search 'produits' = (%d, %q)", resp.StatusCode, body)
+	const products, orders = `"/admin/products"`, `"/admin/orders"`
+
+	got := search(omar, "produits")
+	if !strings.Contains(got, products) || !strings.Contains(got, "Produits") || strings.Contains(got, orders) {
+		t.Errorf("omar search 'produits' = %q, want the products page alone", got)
+	}
+	got = search(omar, "")
+	if !strings.Contains(got, products) || strings.Contains(got, orders) {
+		t.Errorf("omar empty search should show products and hide orders: %q", got)
 	}
 
-	req, _ = http.NewRequest("GET", w.srv.URL+adminroutes.Search().URL()+"?q=", nil)
-	req.Header.Set("Accept-Language", "fr")
-	resp, err = omar.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `data-key="products.list"`) || strings.Contains(body, `data-key="orders.list"`) {
-		t.Errorf("omar empty search should show products and hide orders: %q", body)
-	}
-
-	// Sara holds orders.detail -> sees orders.list in French search.
+	// Sara holds orders.read -> sees orders.list in French search.
 	sara := w.browser()
 	w.signInAdmin(sara, "sara@toyshop.example")
-
-	req, _ = http.NewRequest("GET", w.srv.URL+adminroutes.Search().URL()+"?q=commandes", nil)
-	req.Header.Set("Accept-Language", "fr")
-	resp, err = sara.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `data-key="orders.list"`) || !strings.Contains(body, "Commandes") {
-		t.Errorf("sara search 'commandes' = (%d, %q)", resp.StatusCode, body)
+	got = search(sara, "commandes")
+	if !strings.Contains(got, orders) || !strings.Contains(got, "Commandes") || strings.Contains(got, products) {
+		t.Errorf("sara search 'commandes' = %q, want the orders page alone", got)
 	}
 }
 
@@ -534,13 +724,29 @@ func TestModelsAndSettingsLabels(t *testing.T) {
 	tr := i18ntest.New(t, sourceLocale)
 	ctxEN := i18ntest.Context(t, tr, "en")
 
-	if got := models.OrderStatusPaid.Label().T(ctxEN); got != "paid" {
-		t.Errorf("OrderStatusPaid label = %q, want paid", got)
+	if got := models.OrderStatusPaid.Label().T(ctxEN); got != "Paid" {
+		t.Errorf("OrderStatusPaid label = %q, want Paid", got)
 	}
 	if got := models.L10nProduct.T(ctxEN); got != "Product" {
 		t.Errorf("L10nProduct = %q, want Product", got)
 	}
 	if got := settings.L10nServerAddr.T(ctxEN); got != "Listen address" {
 		t.Errorf("L10nServerAddr = %q, want Listen address", got)
+	}
+}
+
+// A fault while nobody is signed in shows the way to sign in, not an app with
+// an empty navigation and a dashboard they can't open.
+func TestErrorPageSignedOut(t *testing.T) {
+	w := newTestWorld(t)
+	r := httptest.NewRequest(http.MethodPost, adminroutes.SignInSubmit().URL(), nil)
+	rec := httptest.NewRecorder()
+	w.pages.ErrorPage(rec, r, errors.New("the store is gone"))
+	body := rec.Body.String()
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(body, `href="`+adminroutes.SignInPage().URL()+`"`) {
+		t.Errorf("signed out = %d, without the way to sign in: %q", rec.Code, body)
+	}
+	if strings.Contains(body, `href="`+adminroutes.Dashboard().URL()+`"`) {
+		t.Errorf("signed out, and offered the dashboard: %q", body)
 	}
 }

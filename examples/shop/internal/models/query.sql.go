@@ -10,13 +10,18 @@ import (
 )
 
 const getOrder = `-- name: GetOrder :one
-SELECT id, status, total FROM shop_order WHERE id = $1
+SELECT id, number, status, total FROM shop_order WHERE id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id int64) (ShopOrder, error) {
-	row := q.db.QueryRowContext(ctx, getOrder, id)
+	row := q.db.QueryRow(ctx, getOrder, id)
 	var i ShopOrder
-	err := row.Scan(&i.ID, &i.Status, &i.Total)
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.Status,
+		&i.Total,
+	)
 	return i, err
 }
 
@@ -25,7 +30,7 @@ SELECT id, sku, name, price FROM shop_product WHERE id = $1
 `
 
 func (q *Queries) GetProduct(ctx context.Context, id int64) (ShopProduct, error) {
-	row := q.db.QueryRowContext(ctx, getProduct, id)
+	row := q.db.QueryRow(ctx, getProduct, id)
 	var i ShopProduct
 	err := row.Scan(
 		&i.ID,
@@ -37,11 +42,11 @@ func (q *Queries) GetProduct(ctx context.Context, id int64) (ShopProduct, error)
 }
 
 const listOrders = `-- name: ListOrders :many
-SELECT id, status, total FROM shop_order ORDER BY id
+SELECT id, number, status, total FROM shop_order ORDER BY id
 `
 
 func (q *Queries) ListOrders(ctx context.Context) ([]ShopOrder, error) {
-	rows, err := q.db.QueryContext(ctx, listOrders)
+	rows, err := q.db.Query(ctx, listOrders)
 	if err != nil {
 		return nil, err
 	}
@@ -49,13 +54,15 @@ func (q *Queries) ListOrders(ctx context.Context) ([]ShopOrder, error) {
 	var items []ShopOrder
 	for rows.Next() {
 		var i ShopOrder
-		if err := rows.Scan(&i.ID, &i.Status, &i.Total); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.Total,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -68,7 +75,7 @@ SELECT id, sku, name, price FROM shop_product ORDER BY id
 `
 
 func (q *Queries) ListProducts(ctx context.Context) ([]ShopProduct, error) {
-	rows, err := q.db.QueryContext(ctx, listProducts)
+	rows, err := q.db.Query(ctx, listProducts)
 	if err != nil {
 		return nil, err
 	}
@@ -85,9 +92,6 @@ func (q *Queries) ListProducts(ctx context.Context) ([]ShopProduct, error) {
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

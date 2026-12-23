@@ -3,6 +3,42 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-22 — The toy shop's admin pages on ui
+
+- `examples/shop/internal/admin` was one file of `html/template` strings and
+  row structs filled by hand. It declares tables over models' generated
+  columns, forms and actions now, and ui renders them. `TestAdminHasNoHTML`
+  fails on an element or `html/template` in the package, and
+  `TestTemplGenerated` on a stale templ file.
+- **Postmortem.** How it got in: the shop came with M5.1, before ui had
+  tables and forms, to show routes and guards with no other dependency, and
+  nobody went back to it when ui could do it. The README and the skill called
+  it "a complete app", so apps took its pages as the pattern too. Why nothing
+  caught it: its tests check routes, guards and errors, not how a page is
+  written, and no review asked what the example teaches.
+- Also there: the shop moved to genx v0.3.0, models v0.7.0 (whose enum labels
+  read "Paid", not "paid") and Go 1.27, which ui needs. CI's Go 1.26 jobs let
+  the go command fetch 1.27 for the shop alone.
+- The store answers models' generated `Listings` in memory, so the tables are
+  declared as over PostgreSQL. `internal/shop/listing.go` says not to copy it.
+- **Neon's review** ([#60](https://github.com/epistemer/handlers/pull/60)), six
+  points fixed: the search test looked at the whole page, whose navigation
+  links the same pages, so it passed with no results; a 401 page showed an
+  empty app and a way to a page that refuses too, and offers the sign-in now;
+  an expired sign-in starts over; a server error while signing in reaches the
+  error page and the log; the store refuses the queries the generated SQL
+  would; and CI lets only the shop's module fetch a newer Go. The search test
+  was written when the page had no navigation: a test of a part of a page
+  should cut that part out first.
+- **Its second look**, two points fixed: a fault while nobody is signed in
+  showed the empty app too, since the first fix looked at the answer's status
+  and not at whether there is a session; and a toast that can't be drawn left
+  its header on the plain answer, which htmx then threw away. The third, an API
+  answer as HTML, can't happen, and `TestAPISurface` sends what it named, a
+  made-up bearer and a forged cookie, to auth wired as `main.go` wires it.
+- It uses ui v0.12.0: `components.Form` for its forms, and `Table.Serve` for
+  its two lists in place of a function of the shop's own that did the same.
+
 ## 2026-12-22 — No Arabic written in the repository
 
 - **Asked by you:** no Arabic letter in the code, and the English written

@@ -4,25 +4,25 @@
     {
       "key": "enum.order_status.pending",
       "path": "enum.order_status.pending",
-      "text": "pending",
+      "text": "Pending",
       "var": "L10nOrderStatusPending"
     },
     {
       "key": "enum.order_status.paid",
       "path": "enum.order_status.paid",
-      "text": "paid",
+      "text": "Paid",
       "var": "L10nOrderStatusPaid"
     },
     {
       "key": "enum.order_status.shipped",
       "path": "enum.order_status.shipped",
-      "text": "shipped",
+      "text": "Shipped",
       "var": "L10nOrderStatusShipped"
     },
     {
       "key": "enum.order_status.cancelled",
       "path": "enum.order_status.cancelled",
-      "text": "cancelled",
+      "text": "Cancelled",
       "var": "L10nOrderStatusCancelled"
     },
     {
@@ -68,6 +68,12 @@
       "var": "L10nOrder_Id"
     },
     {
+      "key": "table.shop_order.Order_Number",
+      "path": "table.shop_order.number",
+      "text": "Number",
+      "var": "L10nOrder_Number"
+    },
+    {
       "key": "table.shop_order.Order_Status",
       "path": "table.shop_order.status",
       "text": "Status",
@@ -78,6 +84,66 @@
       "path": "table.shop_order.total",
       "text": "Total",
       "var": "L10nOrder_Total"
+    },
+    {
+      "key": "table.shop_product_view",
+      "path": "table.shop_product_view",
+      "text": "Product View",
+      "var": "L10nProductView"
+    },
+    {
+      "key": "table.shop_product_view.ProductView_Id",
+      "path": "table.shop_product_view.id",
+      "text": "ID",
+      "var": "L10nProductView_Id"
+    },
+    {
+      "key": "table.shop_product_view.ProductView_Sku",
+      "path": "table.shop_product_view.sku",
+      "text": "SKU",
+      "var": "L10nProductView_Sku"
+    },
+    {
+      "key": "table.shop_product_view.ProductView_Name",
+      "path": "table.shop_product_view.name",
+      "text": "Name",
+      "var": "L10nProductView_Name"
+    },
+    {
+      "key": "table.shop_product_view.ProductView_Price",
+      "path": "table.shop_product_view.price",
+      "text": "Price",
+      "var": "L10nProductView_Price"
+    },
+    {
+      "key": "table.shop_order_view",
+      "path": "table.shop_order_view",
+      "text": "Order View",
+      "var": "L10nOrderView"
+    },
+    {
+      "key": "table.shop_order_view.OrderView_Id",
+      "path": "table.shop_order_view.id",
+      "text": "ID",
+      "var": "L10nOrderView_Id"
+    },
+    {
+      "key": "table.shop_order_view.OrderView_Number",
+      "path": "table.shop_order_view.number",
+      "text": "Number",
+      "var": "L10nOrderView_Number"
+    },
+    {
+      "key": "table.shop_order_view.OrderView_Status",
+      "path": "table.shop_order_view.status",
+      "text": "Status",
+      "var": "L10nOrderView_Status"
+    },
+    {
+      "key": "table.shop_order_view.OrderView_Total",
+      "path": "table.shop_order_view.total",
+      "text": "Total",
+      "var": "L10nOrderView_Total"
     }
   ],
   "package": {

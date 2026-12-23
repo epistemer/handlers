@@ -1,23 +1,36 @@
-// Package admin implements the toy shop's HTML admin surface under /admin.
+// Package admin implements the toy shop's admin pages under /admin.
+//
+// A page says what it shows and epistemer/ui writes the markup: a list is a
+// tables.Table over a view's generated columns, a form is a forms.Form, a
+// change is a declared action (tables.go, forms.go, pages.templ). There is no
+// HTML in this package. The handlers here bind, call the store and answer.
+//
 // Route metadata lives in //h: doc comments checked by `handlers vet` and
 // turned into internal/adminroutes by `handlers gen` + `genx`.
 package admin
 
 import (
-	"html/template"
+	"bytes"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
 
+	"github.com/a-h/templ"
 	"github.com/epistemer/auth"
-	"github.com/epistemer/errors"
 	"github.com/epistemer/handlers"
 	_ "github.com/epistemer/handlers/examples/shop/apiroutes" // the Orders route imports its permission
 	"github.com/epistemer/handlers/examples/shop/internal/adminroutes"
 	"github.com/epistemer/handlers/examples/shop/internal/ids"
 	"github.com/epistemer/handlers/examples/shop/internal/models"
 	"github.com/epistemer/handlers/examples/shop/internal/shop"
+	"github.com/epistemer/handlers/middleware"
 	"github.com/epistemer/i18n"
+	"github.com/epistemer/ui"
+	"github.com/epistemer/ui/actions"
+	"github.com/epistemer/ui/components"
+	"github.com/epistemer/ui/tables"
+	"github.com/epistemer/ui/theme"
 )
 
 // H implements adminroutes.Handler.
@@ -27,28 +40,75 @@ type H struct {
 	Guard handlers.Guard
 	Table *handlers.Table
 	Tr    *i18n.Translator
+	Theme *theme.Theme
+	Flash *middleware.Flash // carries a toast across a redirect
 }
 
-// ErrorPage renders handler and guard errors as HTML using errors.T in the
-// request's locale and handlers.Status for the HTTP status code.
-func ErrorPage(w http.ResponseWriter, r *http.Request, err error) {
-	status := handlers.Status(err)
-	if status >= http.StatusInternalServerError {
-		slog.ErrorContext(r.Context(), "admin", "status", status, "err", err)
+// Middleware runs on every admin route after the guard. It gives the request
+// ui's gate, taken from the same guard, so a link or an action the user can't
+// reach isn't on the page.
+func (h *H) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, h.request(r))
+	})
+}
+
+func (h *H) request(r *http.Request) *http.Request {
+	admit, err := h.Guard.Admit(r)
+	if err != nil {
+		slog.WarnContext(r.Context(), "admin: admit", "err", err)
+	}
+	ctx := actions.Gate.With(r.Context(), handlers.Gate(admit))
+	return r.WithContext(components.Flash.With(ctx, h.Flash))
+}
+
+// ErrorPage answers handler and guard errors as a page, with errors.T in the
+// request's locale and handlers.Status for the code. The error writer runs
+// outside Middleware, so it asks for the gate itself. Someone who isn't signed
+// in gets the way to sign in, not the app with nothing in its navigation.
+func (h *H) ErrorPage(w http.ResponseWriter, r *http.Request, err error) {
+	middleware.ErrorPage(func(w http.ResponseWriter, r *http.Request, status int, err error) error {
+		if middleware.HTMX(r) { // the page stays, and a toast says why
+			w.Header().Set("HX-Reswap", "none")
+			if err := render(w, r, status, errorToast(err)); err != nil {
+				w.Header().Del("HX-Reswap") // the plain answer that follows is shown
+				return err
+			}
+			return nil
+		}
+		r = h.request(r)
+		if _, signedIn := auth.From(r.Context()); !signedIn || status == http.StatusUnauthorized {
+			return render(w, r, status, signedOutPage(h, r, status, err))
+		}
+		return render(w, r, status, shell(h, r, statusText(status), errorBody(err)))
+	})(w, r, err)
+}
+
+// render writes c, buffered so that a render error can still become an
+// error page.
+func render(w http.ResponseWriter, r *http.Request, status int, c templ.Component) error {
+	var b bytes.Buffer
+	if err := c.Render(r.Context(), &b); err != nil {
+		return err
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_ = errorTmpl.Execute(w, struct {
-		Status  int
-		Title   string
-		Message string
-		HomeURL string
-	}{
-		Status:  status,
-		Title:   http.StatusText(status),
-		Message: errors.T(r.Context(), err),
-		HomeURL: adminroutes.Dashboard().URL(),
-	})
+	_, err := w.Write(b.Bytes())
+	return err
+}
+
+// page renders body in the shell.
+func (h *H) page(w http.ResponseWriter, r *http.Request, title i18n.Ter, body templ.Component) error {
+	return render(w, r, http.StatusOK, shell(h, r, title, body))
+}
+
+// list renders a list page's table: alone when htmx asked for the table's own
+// part, in the shell otherwise.
+func (h *H) list(w http.ResponseWriter, r *http.Request, status int, title i18n.Ter, part bool, table templ.Component) error {
+	if part {
+		return render(w, r, status, table)
+	}
+	return render(w, r, status, shell(h, r, title, table))
 }
 
 //h:key sign_in
@@ -58,14 +118,7 @@ func ErrorPage(w http.ResponseWriter, r *http.Request, err error) {
 //h:auth public
 //h:view
 func (h *H) SignInPage(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
-	return renderHTML(w, signInTmpl, struct {
-		Title  string
-		Action string
-	}{
-		Title:  adminroutes.L10nSignInPage.T(ctx),
-		Action: adminroutes.SignInSubmit().URL(),
-	})
+	return render(w, r, http.StatusOK, signInPage(h, r, newSignInForm()))
 }
 
 //h:key sign_in.submit
@@ -75,36 +128,31 @@ func (h *H) SignInPage(w http.ResponseWriter, r *http.Request) error {
 //h:auth public
 func (h *H) SignInSubmit(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	f, err := h.Auth.SignIn(ctx, r.FormValue("login"), auth.Cookie())
+	f := newSignInForm()
+	if !f.Submit(ctx, r) {
+		return render(w, r, http.StatusUnprocessableEntity, signInPage(h, r, f))
+	}
+	flow, err := h.Auth.SignIn(ctx, f.Login.Value(), auth.Cookie())
 	if err == nil {
-		f, err = h.Auth.Prove(ctx, f.Token, auth.Password(r.FormValue("password")))
+		flow, err = h.Auth.Prove(ctx, flow.Token, auth.Password(f.Password.Value()))
 	}
 	if err != nil {
-		return err
+		if handlers.Status(err) >= http.StatusInternalServerError {
+			return err // logged, and not the person's to correct
+		}
+		// A wrong password and an unknown login answer alike.
+		f.Fail(err)
+		return render(w, r, handlers.Status(err), signInPage(h, r, f))
 	}
-	if !f.Verified && slices.Contains(f.Offers, auth.MethodEmailCode) {
-		ch, err := h.Auth.Challenge(ctx, f.Token, auth.MethodEmailCode)
+	if !flow.Verified && slices.Contains(flow.Offers, auth.MethodEmailCode) {
+		ch, err := h.Auth.Challenge(ctx, flow.Token, auth.MethodEmailCode)
 		if err != nil {
 			return err
 		}
-		f.Write(w)
-		return renderHTML(w, codeTmpl, struct {
-			Title  string
-			Action string
-			SentTo string
-		}{
-			Title:  adminroutes.L10nSignInCode.T(ctx),
-			Action: adminroutes.SignInCode().URL(),
-			SentTo: ch.SentTo,
-		})
+		flow.Write(w)
+		return render(w, r, http.StatusOK, codePage(h, r, newCodeForm(i18n.Static(l10nSentTo.T(ctx, ch.SentTo)))))
 	}
-	res, err := h.Auth.Finish(ctx, f.Token)
-	if err != nil {
-		return err
-	}
-	res.Write(w)
-	http.Redirect(w, r, adminroutes.Dashboard().URL(), http.StatusSeeOther)
-	return nil
+	return h.finish(w, r, flow.Token)
 }
 
 //h:key sign_in.code
@@ -116,19 +164,41 @@ func (h *H) SignInCode(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	tok, ok := auth.FlowToken(ctx)
 	if !ok {
-		return auth.ErrFlowExpired
+		return h.startOver(w, r, auth.ErrFlowExpired)
 	}
-	f, err := h.Auth.Prove(ctx, tok, auth.EmailCode(r.FormValue("code")))
+	f := newCodeForm(nil)
+	if !f.Submit(ctx, r) {
+		return render(w, r, http.StatusUnprocessableEntity, codePage(h, r, f))
+	}
+	flow, err := h.Auth.Prove(ctx, tok, auth.EmailCode(f.Code.Value()))
+	if errors.Is(err, auth.ErrFlowExpired) {
+		return h.startOver(w, r, err)
+	}
 	if err != nil {
-		return err
+		if handlers.Status(err) >= http.StatusInternalServerError {
+			return err
+		}
+		f.Code.Fail(err)
+		return render(w, r, handlers.Status(err), codePage(h, r, f))
 	}
-	res, err := h.Auth.Finish(ctx, f.Token)
+	return h.finish(w, r, flow.Token)
+}
+
+// startOver shows the sign-in form again with why: no code can finish a
+// sign-in that has expired.
+func (h *H) startOver(w http.ResponseWriter, r *http.Request, err error) error {
+	f := newSignInForm()
+	f.Fail(err)
+	return render(w, r, handlers.Status(err), signInPage(h, r, f))
+}
+
+func (h *H) finish(w http.ResponseWriter, r *http.Request, flow string) error {
+	res, err := h.Auth.Finish(r.Context(), flow)
 	if err != nil {
 		return err
 	}
 	res.Write(w)
-	http.Redirect(w, r, adminroutes.Dashboard().URL(), http.StatusSeeOther)
-	return nil
+	return middleware.Redirect(w, r, adminroutes.Dashboard())
 }
 
 //h:key dashboard
@@ -139,24 +209,7 @@ func (h *H) SignInCode(w http.ResponseWriter, r *http.Request) error {
 //h:view
 //h:search
 func (h *H) Dashboard(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
-	return renderHTML(w, dashboardTmpl, struct {
-		Title       string
-		ProductsLbl string
-		ProductsURL string
-		OrdersLbl   string
-		OrdersURL   string
-		SearchLbl   string
-		SearchURL   string
-	}{
-		Title:       adminroutes.L10nDashboard.T(ctx),
-		ProductsLbl: adminroutes.L10nProducts.T(ctx),
-		ProductsURL: adminroutes.Products().URL(),
-		OrdersLbl:   adminroutes.L10nOrders.T(ctx),
-		OrdersURL:   adminroutes.Orders().URL(),
-		SearchLbl:   adminroutes.L10nSearch.T(ctx),
-		SearchURL:   adminroutes.Search().URL(),
-	})
+	return h.page(w, r, adminroutes.L10nDashboard, dashboardBody())
 }
 
 //h:key products.list
@@ -167,47 +220,8 @@ func (h *H) Dashboard(w http.ResponseWriter, r *http.Request) error {
 //h:view
 //h:search
 func (h *H) Products(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
-	type row struct {
-		ID    ids.ProductID
-		SKU   string
-		Name  string
-		Price string
-		URL   string
-	}
-	items := h.Store.Products()
-	rows := make([]row, len(items))
-	for i, p := range items {
-		rows[i] = row{
-			ID:    p.ID,
-			SKU:   p.SKU,
-			Name:  p.Name,
-			Price: p.Price.StringFixed(2),
-			URL:   adminroutes.Product(p.ID).URL(),
-		}
-	}
-	return renderHTML(w, productsTmpl, struct {
-		Title      string
-		ColID      string
-		ColSKU     string
-		ColName    string
-		ColPrice   string
-		Rows       []row
-		DashURL    string
-		DashLabel  string
-		SearchURL  string
-		SearchText string
-	}{
-		Title:      adminroutes.L10nProducts.T(ctx),
-		ColID:      models.L10nProduct_Id.T(ctx),
-		ColSKU:     models.L10nProduct_Sku.T(ctx),
-		ColName:    models.L10nProduct_Name.T(ctx),
-		ColPrice:   models.L10nProduct_Price.T(ctx),
-		Rows:       rows,
-		DashURL:    adminroutes.Dashboard().URL(),
-		DashLabel:  adminroutes.L10nDashboard.T(ctx),
-		SearchURL:  adminroutes.Search().URL(),
-		SearchText: adminroutes.L10nSearch.T(ctx),
+	return productsTable.Serve(w, r, h.Store.ListShopProductView, func(status int, v tables.View[models.ShopProductView]) error {
+		return h.list(w, r, status, adminroutes.L10nProducts, tables.Targeted(r, productsTable), productsView.Page(v))
 	})
 }
 
@@ -223,34 +237,7 @@ func (h *H) Product(w http.ResponseWriter, r *http.Request, id ids.ProductID) er
 	if err != nil {
 		return err
 	}
-	ctx := r.Context()
-	return renderHTML(w, productTmpl, struct {
-		Title      string
-		Entity     string
-		IDLabel    string
-		ID         ids.ProductID
-		SKULabel   string
-		SKU        string
-		NameLabel  string
-		Name       string
-		PriceLabel string
-		Price      string
-		BackURL    string
-		BackLabel  string
-	}{
-		Title:      adminroutes.L10nProduct.T(ctx),
-		Entity:     models.L10nProduct.T(ctx),
-		IDLabel:    models.L10nProduct_Id.T(ctx),
-		ID:         p.ID,
-		SKULabel:   models.L10nProduct_Sku.T(ctx),
-		SKU:        p.SKU,
-		NameLabel:  models.L10nProduct_Name.T(ctx),
-		Name:       p.Name,
-		PriceLabel: models.L10nProduct_Price.T(ctx),
-		Price:      p.Price.StringFixed(2),
-		BackURL:    adminroutes.Products().URL(),
-		BackLabel:  adminroutes.L10nProducts.T(ctx),
-	})
+	return h.page(w, r, i18n.Static(p.Name), productBody(p))
 }
 
 //h:key orders.list
@@ -261,39 +248,8 @@ func (h *H) Product(w http.ResponseWriter, r *http.Request, id ids.ProductID) er
 //h:view
 //h:search
 func (h *H) Orders(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
-	type row struct {
-		ID     ids.OrderID
-		Status string
-		Total  string
-		URL    string
-	}
-	items := h.Store.Orders(nil)
-	rows := make([]row, len(items))
-	for i, o := range items {
-		rows[i] = row{
-			ID:     o.ID,
-			Status: o.Status.Label().T(ctx),
-			Total:  o.Total.StringFixed(2),
-			URL:    adminroutes.Order(o.ID).URL(),
-		}
-	}
-	return renderHTML(w, ordersTmpl, struct {
-		Title     string
-		ColID     string
-		ColStatus string
-		ColTotal  string
-		Rows      []row
-		DashURL   string
-		DashLabel string
-	}{
-		Title:     adminroutes.L10nOrders.T(ctx),
-		ColID:     models.L10nOrder_Id.T(ctx),
-		ColStatus: models.L10nOrder_Status.T(ctx),
-		ColTotal:  models.L10nOrder_Total.T(ctx),
-		Rows:      rows,
-		DashURL:   adminroutes.Dashboard().URL(),
-		DashLabel: adminroutes.L10nDashboard.T(ctx),
+	return ordersTable.Serve(w, r, h.Store.ListShopOrderView, func(status int, v tables.View[models.ShopOrderView]) error {
+		return h.list(w, r, status, adminroutes.L10nOrders, tables.Targeted(r, ordersTable), ordersView.Page(v))
 	})
 }
 
@@ -308,36 +264,7 @@ func (h *H) Order(w http.ResponseWriter, r *http.Request, id ids.OrderID) error 
 	if err != nil {
 		return err
 	}
-	ctx := r.Context()
-	return renderHTML(w, orderTmpl, struct {
-		Title       string
-		Entity      string
-		IDLabel     string
-		ID          ids.OrderID
-		StatusLabel string
-		Status      string
-		TotalLabel  string
-		Total       string
-		CancelURL   string
-		CancelLabel string
-		CanCancel   bool
-		BackURL     string
-		BackLabel   string
-	}{
-		Title:       adminroutes.L10nOrder.T(ctx),
-		Entity:      models.L10nOrder.T(ctx),
-		IDLabel:     models.L10nOrder_Id.T(ctx),
-		ID:          o.ID,
-		StatusLabel: models.L10nOrder_Status.T(ctx),
-		Status:      o.Status.Label().T(ctx),
-		TotalLabel:  models.L10nOrder_Total.T(ctx),
-		Total:       o.Total.StringFixed(2),
-		CancelURL:   adminroutes.OrderCancel(o.ID).URL(),
-		CancelLabel: adminroutes.L10nOrderCancel.T(ctx),
-		CanCancel:   o.Status != models.OrderStatusCancelled,
-		BackURL:     adminroutes.Orders().URL(),
-		BackLabel:   adminroutes.L10nOrders.T(ctx),
-	})
+	return h.page(w, r, i18n.Static(o.Number), orderBody(o.View(), orderActions(r.Context(), o.View())))
 }
 
 //h:key orders.cancel
@@ -351,8 +278,7 @@ func (h *H) OrderCancel(w http.ResponseWriter, r *http.Request, id ids.OrderID) 
 	if _, err := h.Store.CancelOrder(id); err != nil {
 		return err
 	}
-	http.Redirect(w, r, adminroutes.Order(id).URL(), http.StatusSeeOther)
-	return nil
+	return components.Reply(w, r).Success(l10nOrderCancelled).Go(adminroutes.Order(id))
 }
 
 //h:key search
@@ -361,122 +287,24 @@ func (h *H) OrderCancel(w http.ResponseWriter, r *http.Request, id ids.OrderID) 
 //h:desc Search
 //h:auth session
 func (h *H) Search(w http.ResponseWriter, r *http.Request) error {
-	q := r.URL.Query().Get("q")
+	f := newSearchForm()
+	f.Submit(r.Context(), r) // no rule can refuse it
 	hits, err := h.Table.Search(r, h.Guard, h.Tr, handlers.Query{
-		Text: q,
+		Text: f.Query.Value(),
 		Only: func(rt handlers.Route) bool { return rt.Searchable },
 	})
 	if err != nil {
 		return err
 	}
-	type item struct {
-		Key  string
-		Text string
-		URL  string
-	}
-	out := make([]item, len(hits))
+	pages := make([]found, len(hits))
 	for i, hit := range hits {
-		out[i] = item{
-			Key:  hit.Route.Key,
-			Text: hit.Text,
-			URL:  searchableURL(hit.Route),
-		}
+		pages[i] = found{To: hit.Link, Text: hit.Text}
 	}
-	ctx := r.Context()
-	return renderHTML(w, searchTmpl, struct {
-		Title     string
-		Query     string
-		Hits      []item
-		Action    string
-		DashURL   string
-		DashLabel string
-	}{
-		Title:     adminroutes.L10nSearch.T(ctx),
-		Query:     q,
-		Hits:      out,
-		Action:    adminroutes.Search().URL(),
-		DashURL:   adminroutes.Dashboard().URL(),
-		DashLabel: adminroutes.L10nDashboard.T(ctx),
-	})
+	return h.page(w, r, adminroutes.L10nSearch, searchBody(f, pages))
 }
 
-func searchableURL(rt handlers.Route) string {
-	switch rt.Key {
-	case "dashboard":
-		return adminroutes.Dashboard().URL()
-	case "products.list":
-		return adminroutes.Products().URL()
-	case "orders.list":
-		return adminroutes.Orders().URL()
-	default:
-		return rt.Prefix + rt.Pattern
-	}
+// found is a page the search found.
+type found struct {
+	To   ui.Link
+	Text string
 }
-
-func renderHTML(w http.ResponseWriter, tmpl *template.Template, data any) error {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return tmpl.Execute(w, data)
-}
-
-var (
-	errorTmpl = template.Must(template.New("error").Parse(
-		`<!doctype html><html><head><title>{{.Status}} {{.Title}}</title></head>` +
-			`<body><h1>{{.Status}} {{.Title}}</h1><p>{{.Message}}</p>` +
-			`<p><a href="{{.HomeURL}}">Dashboard</a></p></body></html>`,
-	))
-	signInTmpl = template.Must(template.New("signin").Parse(
-		`<!doctype html><html><head><title>{{.Title}}</title></head><body><h1>{{.Title}}</h1>` +
-			`<form method="post" action="{{.Action}}">` +
-			`<label>Login <input name="login" required></label>` +
-			`<label>Password <input name="password" type="password" required></label>` +
-			`<button type="submit">{{.Title}}</button></form></body></html>`,
-	))
-	codeTmpl = template.Must(template.New("code").Parse(
-		`<!doctype html><html><head><title>{{.Title}}</title></head><body><h1>{{.Title}}</h1>` +
-			`<p>Code sent to {{.SentTo}}</p>` +
-			`<form method="post" action="{{.Action}}">` +
-			`<label>Code <input name="code" required></label>` +
-			`<button type="submit">{{.Title}}</button></form></body></html>`,
-	))
-	dashboardTmpl = template.Must(template.New("dashboard").Parse(
-		`<!doctype html><html><head><title>{{.Title}}</title></head><body><h1>{{.Title}}</h1>` +
-			`<form method="get" action="{{.SearchURL}}"><input name="q" placeholder="{{.SearchLbl}}"><button type="submit">{{.SearchLbl}}</button></form>` +
-			`<ul><li><a href="{{.ProductsURL}}">{{.ProductsLbl}}</a></li>` +
-			`<li><a href="{{.OrdersURL}}">{{.OrdersLbl}}</a></li></ul></body></html>`,
-	))
-	productsTmpl = template.Must(template.New("products").Parse(
-		`<!doctype html><html><head><title>{{.Title}}</title></head><body><h1>{{.Title}}</h1>` +
-			`<p><a href="{{.DashURL}}">{{.DashLabel}}</a> | <a href="{{.SearchURL}}">{{.SearchText}}</a></p>` +
-			`<table><tr><th>{{.ColID}}</th><th>{{.ColSKU}}</th><th>{{.ColName}}</th><th>{{.ColPrice}}</th></tr>` +
-			`{{range .Rows}}<tr><td><a href="{{.URL}}">{{.ID}}</a></td><td>{{.SKU}}</td><td>{{.Name}}</td><td>{{.Price}}</td></tr>{{end}}` +
-			`</table></body></html>`,
-	))
-	productTmpl = template.Must(template.New("product").Parse(
-		`<!doctype html><html><head><title>{{.Title}}</title></head><body><h1>{{.Title}}</h1>` +
-			`<p>{{.Entity}}</p>` +
-			`<dl><dt>{{.IDLabel}}</dt><dd>{{.ID}}</dd><dt>{{.SKULabel}}</dt><dd>{{.SKU}}</dd>` +
-			`<dt>{{.NameLabel}}</dt><dd>{{.Name}}</dd><dt>{{.PriceLabel}}</dt><dd>{{.Price}}</dd></dl>` +
-			`<p><a href="{{.BackURL}}">{{.BackLabel}}</a></p></body></html>`,
-	))
-	ordersTmpl = template.Must(template.New("orders").Parse(
-		`<!doctype html><html><head><title>{{.Title}}</title></head><body><h1>{{.Title}}</h1>` +
-			`<p><a href="{{.DashURL}}">{{.DashLabel}}</a></p>` +
-			`<table><tr><th>{{.ColID}}</th><th>{{.ColStatus}}</th><th>{{.ColTotal}}</th></tr>` +
-			`{{range .Rows}}<tr><td><a href="{{.URL}}">{{.ID}}</a></td><td>{{.Status}}</td><td>{{.Total}}</td></tr>{{end}}` +
-			`</table></body></html>`,
-	))
-	orderTmpl = template.Must(template.New("order").Parse(
-		`<!doctype html><html><head><title>{{.Title}}</title></head><body><h1>{{.Title}}</h1>` +
-			`<p>{{.Entity}}</p>` +
-			`<dl><dt>{{.IDLabel}}</dt><dd>{{.ID}}</dd><dt>{{.StatusLabel}}</dt><dd>{{.Status}}</dd>` +
-			`<dt>{{.TotalLabel}}</dt><dd>{{.Total}}</dd></dl>` +
-			`{{if .CanCancel}}<form method="post" action="{{.CancelURL}}"><button type="submit">{{.CancelLabel}}</button></form>{{end}}` +
-			`<p><a href="{{.BackURL}}">{{.BackLabel}}</a></p></body></html>`,
-	))
-	searchTmpl = template.Must(template.New("search").Parse(
-		`<!doctype html><html><head><title>{{.Title}}</title></head><body><h1>{{.Title}}</h1>` +
-			`<form method="get" action="{{.Action}}"><input name="q" value="{{.Query}}"><button type="submit">{{.Title}}</button></form>` +
-			`<ul>{{range .Hits}}<li data-key="{{.Key}}"><a href="{{.URL}}">{{.Text}}</a></li>{{end}}</ul>` +
-			`<p><a href="{{.DashURL}}">{{.DashLabel}}</a></p></body></html>`,
-	))
-)

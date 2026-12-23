@@ -11,4 +11,5 @@ internal/adminroutes/zz_adminroutes_routes.go github.com/epistemer/handlers:rout
 internal/models/zz_models.labels.json github.com/epistemer/models:labels
 internal/models/zz_models_enums.go github.com/epistemer/models:enums
 internal/models/zz_models_i18n.go github.com/epistemer/i18n:labels
+internal/models/zz_models_views.go github.com/epistemer/models:views
 internal/settings/zz_settings_i18n.go github.com/epistemer/i18n:labels
