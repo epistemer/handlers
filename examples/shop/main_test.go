@@ -106,7 +106,7 @@ func newTestWorld(t *testing.T) *testWorld {
 	t.Helper()
 
 	tr := i18ntest.New(t, sourceLocale)
-	if err := tr.CreateLocale(i18n.Locale{Code: "fr", NativeName: "Français"}); err != nil {
+	if err := tr.CreateLocale(i18n.Locale{Code: "fr", NativeName: "Fran\u00e7ais"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -310,7 +310,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 	if err := w.tr.Set("fr", "route_param.orders.cancel.id", "ID commande"); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.tr.Set("fr", "enum.order_status.paid", "payée"); err != nil {
+	if err := w.tr.Set("fr", "enum.order_status.paid", "pay\u00e9e"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -419,7 +419,7 @@ func TestAdminPagesAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "payée") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "pay\u00e9e") {
 		t.Errorf("sara order detail fr = (%d, %q)", resp.StatusCode, body)
 	}
 

@@ -46,7 +46,7 @@ func TestAdminRoutesHTTPAndLabels(t *testing.T) {
 	if err := tr.CreateLocale(i18n.Locale{Code: "fr"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Set("fr", "route.orders.detail", "Détail de commande"); err != nil {
+	if err := tr.Set("fr", "route.orders.detail", "D\u00e9tail de commande"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.Set("fr", "route_param.orders.detail.id", "ID commande"); err != nil {
@@ -206,13 +206,13 @@ func TestAdminRoutesHTTPAndLabels(t *testing.T) {
 		if got := rt.Label.T(ctxEN); got != "Order detail" {
 			t.Errorf("route label en = %q", got)
 		}
-		if got := rt.Label.T(ctxFR); got != "Détail de commande" {
+		if got := rt.Label.T(ctxFR); got != "D\u00e9tail de commande" {
 			t.Errorf("route label fr = %q", got)
 		}
 		if got := rt.Params[0].Label.T(ctxFR); got != "ID commande" {
 			t.Errorf("param label fr = %q", got)
 		}
-		if got := adminroutes.L10n("route.orders.detail").T(ctxFR); got != "Détail de commande" {
+		if got := adminroutes.L10n("route.orders.detail").T(ctxFR); got != "D\u00e9tail de commande" {
 			t.Errorf("L10n lookup fr = %q", got)
 		}
 	})
