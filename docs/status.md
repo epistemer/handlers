@@ -3,6 +3,20 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-23 - The skill names keyguard v0.1.1
+
+- The skill's two lines on releases said `keyguard/v0.1.0`, and its limiter
+  line didn't say what v0.1.1 changed. An app on v0.1.1, as zaynpay is,
+  failed neozp's `tools/agents/check` with the newest copy of the skill. Both
+  copies and the dev plugin's now name v0.1.1 and say that a key still
+  being checked when a minute ends stays counted, and a wrong one then counts
+  in the new minute.
+- **Postmortem.** keyguard v0.1.1 was tagged on 2026-12-21 with its
+  changelog entry and not the skill's line. `tools/agents/check -release
+  <tag>` refuses that, but this repository's CI only gained its `Skills`
+  job (PR 43) on 2026-12-22, so nothing ran it on the tag, and the person
+  tagging didn't run it by hand. Every tag since runs it in CI.
+
 ## 2026-12-22 — The toy shop's admin pages on ui
 
 - `examples/shop/internal/admin` was one file of `html/template` strings and
