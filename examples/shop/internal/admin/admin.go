@@ -11,7 +11,6 @@ package admin
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -23,10 +22,10 @@ import (
 	_ "github.com/epistemer/handlers/examples/shop/apiroutes" // the Orders route imports its permission
 	"github.com/epistemer/handlers/examples/shop/internal/adminroutes"
 	"github.com/epistemer/handlers/examples/shop/internal/ids"
+	"github.com/epistemer/handlers/examples/shop/internal/models"
 	"github.com/epistemer/handlers/examples/shop/internal/shop"
 	"github.com/epistemer/handlers/middleware"
 	"github.com/epistemer/i18n"
-	"github.com/epistemer/models/listing"
 	"github.com/epistemer/ui"
 	"github.com/epistemer/ui/actions"
 	"github.com/epistemer/ui/components"
@@ -103,23 +102,13 @@ func (h *H) page(w http.ResponseWriter, r *http.Request, title i18n.Ter, body te
 	return render(w, r, http.StatusOK, shell(h, r, title, body))
 }
 
-// serveList answers a list page: the table's own part under htmx, the whole
-// page otherwise.
-func serveList[R any](h *H, w http.ResponseWriter, r *http.Request, title i18n.Ter, tv *components.TableView[R], t *tables.Table[R], list func(context.Context, listing.Source) ([]R, int64, error)) error {
-	st := t.Bind(r)
-	v := st.Rejected()
-	if st.Valid() {
-		rows, total, err := list(r.Context(), st)
-		if err != nil {
-			return err
-		}
-		v = st.Page(rows, total)
+// list renders a list page's table: alone when htmx asked for the table's own
+// part, in the shell otherwise.
+func (h *H) list(w http.ResponseWriter, r *http.Request, status int, title i18n.Ter, part bool, table templ.Component) error {
+	if part {
+		return render(w, r, status, table)
 	}
-	status := st.Answer(w, r)
-	if tables.Targeted(r, t) {
-		return render(w, r, status, tv.Page(v))
-	}
-	return render(w, r, status, shell(h, r, title, tv.Page(v)))
+	return render(w, r, status, shell(h, r, title, table))
 }
 
 //h:key sign_in
@@ -231,7 +220,9 @@ func (h *H) Dashboard(w http.ResponseWriter, r *http.Request) error {
 //h:view
 //h:search
 func (h *H) Products(w http.ResponseWriter, r *http.Request) error {
-	return serveList(h, w, r, adminroutes.L10nProducts, productsView, productsTable, h.Store.ListShopProductView)
+	return productsTable.Serve(w, r, h.Store.ListShopProductView, func(status int, v tables.View[models.ShopProductView]) error {
+		return h.list(w, r, status, adminroutes.L10nProducts, tables.Targeted(r, productsTable), productsView.Page(v))
+	})
 }
 
 //h:key products.profile
@@ -257,7 +248,9 @@ func (h *H) Product(w http.ResponseWriter, r *http.Request, id ids.ProductID) er
 //h:view
 //h:search
 func (h *H) Orders(w http.ResponseWriter, r *http.Request) error {
-	return serveList(h, w, r, adminroutes.L10nOrders, ordersView, ordersTable, h.Store.ListShopOrderView)
+	return ordersTable.Serve(w, r, h.Store.ListShopOrderView, func(status int, v tables.View[models.ShopOrderView]) error {
+		return h.list(w, r, status, adminroutes.L10nOrders, tables.Targeted(r, ordersTable), ordersView.Page(v))
+	})
 }
 
 //h:key orders.detail

@@ -487,7 +487,8 @@ func TestAdminLists(t *testing.T) {
 		t.Error("status=paid should list order 1 and not order 2")
 	}
 	toys := get(sara, adminroutes.Products().URL()+"?q=TRAIN")
-	if !strings.Contains(toys, "Wooden Train") || strings.Contains(toys, "Building Blocks") {
+	// By their links: the search's words are marked inside a name.
+	if !strings.Contains(toys, link(adminroutes.Product(1))) || strings.Contains(toys, link(adminroutes.Product(2))) {
 		t.Error("q=TRAIN should list the train alone")
 	}
 

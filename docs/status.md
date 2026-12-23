@@ -36,8 +36,8 @@ taken for you, what's next, and what's waiting on you.
   its header on the plain answer, which htmx then threw away. The third, an API
   answer as HTML, can't happen, and `TestAPISurface` sends what it named, a
   made-up bearer and a forged cookie, to auth wired as `main.go` wires it.
-- **Next:** go.mod names a commit of ui's pull request 80 (`components.Form`).
-  Move it to v0.12.0 once that is tagged, before this merges.
+- It uses ui v0.12.0: `components.Form` for its forms, and `Table.Serve` for
+  its two lists in place of a function of the shop's own that did the same.
 
 ## 2026-12-22 — No Arabic written in the repository
 
