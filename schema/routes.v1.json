@@ -20,6 +20,18 @@
     },
     "surface": {"type": "string", "enum": ["html", "json"]},
     "callers": {"type": "string", "enum": ["sessions", "keys"], "description": "(A18) The one kind of caller the json surface's guard admits; absent on html."},
+    "fields": {
+      "type": "array",
+      "description": "(A19) The names that requests send values under; absent on html.",
+      "items": {
+        "type": "object",
+        "required": ["var", "path"],
+        "properties": {
+          "var": {"type": "string", "pattern": "^(Field|Header|Cookie)."},
+          "path": {"type": "string", "minLength": 1}
+        }
+      }
+    },
     "prefix": {"type": "string", "pattern": "^(/[^/]+)*$"},
     "routes": {
       "type": "array",

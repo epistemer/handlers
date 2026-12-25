@@ -122,5 +122,47 @@
       "text": "Get Order",
       "level": "verified"
     }
+  ],
+  "fields": [
+    {
+      "var": "FieldEmail",
+      "path": "email"
+    },
+    {
+      "var": "FieldFile",
+      "path": "file"
+    },
+    {
+      "var": "FieldItems",
+      "path": "items"
+    },
+    {
+      "var": "FieldItems_Qty",
+      "path": "items.qty"
+    },
+    {
+      "var": "FieldItems_Sku",
+      "path": "items.sku"
+    },
+    {
+      "var": "FieldLimit",
+      "path": "limit"
+    },
+    {
+      "var": "FieldNote",
+      "path": "note"
+    },
+    {
+      "var": "FieldOrderId",
+      "path": "orderId"
+    },
+    {
+      "var": "FieldPassword",
+      "path": "password"
+    },
+    {
+      "var": "FieldStatus",
+      "path": "status"
+    }
   ]
 }

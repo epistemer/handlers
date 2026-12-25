@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A19:** `handlers openapi` writes a constant for each name that a request
+  of the document sends a value under, of the new type `openapi.Field`:
+  `FieldPhone`, `FieldDevice_Id` for the nested `device.id`,
+  `HeaderIdempotencyKey`. A refusal that names a field by its constant can't
+  name one that the document hasn't. `x-go-name` on a parameter or a body's
+  property sets the name. A document where two fields give one Go name is
+  refused with both places. Raise `cmd` and `openapi` together.
+
 ### Changed
 - `examples/shop` declares its admin pages on ui (tables over models'
   generated columns, forms and actions) and holds no HTML. It was written with

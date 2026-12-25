@@ -144,5 +144,23 @@
       "text": "Items Read",
       "level": "verified"
     }
+  ],
+  "fields": [
+    {
+      "var": "FieldCode",
+      "path": "code"
+    },
+    {
+      "var": "FieldFlag",
+      "path": "flag"
+    },
+    {
+      "var": "FieldItemNum",
+      "path": "itemNum"
+    },
+    {
+      "var": "FieldUserID",
+      "path": "userID"
+    }
   ]
 }

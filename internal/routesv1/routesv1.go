@@ -13,6 +13,7 @@ import (
 
 var (
 	keyPattern = regexp.MustCompile(`^[a-z0-9][A-Za-z0-9_]*(\.[a-z0-9][A-Za-z0-9_]*)*$`)
+	fieldVar   = regexp.MustCompile(`^(Field|Header|Cookie).`)
 )
 
 type wildcard struct {
@@ -233,6 +234,8 @@ func Check(v any) error {
 		}
 	}
 
+	fieldVars := checkFields(obj, surface, add)
+
 	// Rule 11: route names are package-level identifiers of the generated
 	// package, beside its fixed names and the variables of this document.
 	if routesRaw, ok := obj["routes"].([]any); ok {
@@ -252,6 +255,9 @@ func Check(v any) error {
 		for name, loc := range seenVar {
 			taken[name] = loc
 		}
+		for name, loc := range fieldVars {
+			taken[name] = loc
+		}
 		for i, item := range routesRaw {
 			if r, ok := item.(map[string]any); ok {
 				if n, ok := r["name"].(string); ok {
@@ -264,6 +270,45 @@ func Check(v any) error {
 	}
 
 	return errors.Join(errs...)
+}
+
+// checkFields checks the names that requests send values under (A19), and returns
+// where each constant is.
+func checkFields(obj map[string]any, surface string, add func(loc, msg string)) map[string]string {
+	raw, ok := obj["fields"]
+	if !ok {
+		return nil
+	}
+	items, ok := raw.([]any)
+	if !ok {
+		add("fields", "must be an array")
+		return nil
+	}
+	if surface == "html" {
+		add("fields", "must be absent when surface is html")
+		return nil
+	}
+	seen := make(map[string]string)
+	for i, item := range items {
+		loc := fmt.Sprintf("fields[%d]", i)
+		f, ok := item.(map[string]any)
+		if !ok {
+			add(loc, "must be an object")
+			continue
+		}
+		if s, _ := f["path"].(string); s == "" {
+			add(loc+".path", "must be a non-empty string")
+		}
+		name, _ := f["var"].(string)
+		if !fieldVar.MatchString(name) || !token.IsIdentifier(name) {
+			add(loc+".var", fmt.Sprintf("%q must be a Go identifier that starts with Field, Header or Cookie", name))
+		} else if first, dup := seen[name]; dup {
+			add(loc+".var", fmt.Sprintf("%q also at %s", name, first))
+		} else {
+			seen[name] = loc + ".var"
+		}
+	}
+	return seen
 }
 
 // reservedNames are the identifiers every generated routes package

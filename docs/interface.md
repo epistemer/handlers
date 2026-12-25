@@ -369,6 +369,7 @@ Messages are `<spec>: <location>: <message>`, the location as
 | `x-max-body` | `<M> <p>: x-max-body must be a string, as "20MiB"` · `<M> <p>: x-max-body: "<v>" is not a size: write a positive whole number and B, KiB, MiB or GiB, as 20MiB` · `<M> <p>: x-max-body: "<v>" is larger than a body can be` · `<M> <p>: x-max-body on a GET route, which has no body` |
 | An operation name equal to a label or permission variable | as §5.2 |
 | (A7) `x-permission`: two texts; (A15) a retired form or a Go name with no `from` | `<M> <p>: ` and §5.2's messages, with `x-permission` for `h:perm`, `<import path>` for `<package>`, and `<M> <p>` in place of `<file>:<line>` |
+| (A19) Two request fields, one Go name; a field with none; an operation named as a field's constant | `<M> <p>: fields "<a>" and "<b>" (at <M2> <p2>) both give the Go name <Name>: set x-go-name on one` · `<M> <p>: field "<n>" gives no Go name: set x-go-name on it` · `<M> <p>: <Name> is also the constant of field "<n>"` |
 | An error response without the `Error` schema | `<M> <p>: response <code> doesn't use #/components/schemas/Error` (every `4XX`, `5XX` and `default` response with a JSON body) |
 | `Error` missing or wrong | `components/schemas/Error: needs string properties code and message` |
 | A path the mux can't route | `<M> <p>: path parameter "<n>" is not a Go identifier` · `<M> <p>: parameter {<n>} doesn't fill its segment` · `<M> <p>: parameter "<n>" sets allowReserved` |
@@ -390,6 +391,7 @@ are resolved before any check. `openapi -check` fails as `gen -check` does.
 | `x-label` | operation, path parameter | The label text; default the operation's `summary`, else the `operationId` made readable; a parameter's name made readable |
 | `x-within` | operation | (A11) As `within`'s value (`5m`): how fresh the proof must be; not on a public operation |
 | `x-max-body` | operation | The route's own body limit, a string with `body`'s syntax (`20MiB`); replaces `WithMaxBody` |
+| `x-go-name` | parameter, body property | (A19) The field's Go name after `Field`, `Header` or `Cookie`; oapi-codegen reads it too |
 
 `x-go-type` and `x-go-type-import` are oapi-codegen's and pass through,
 except on path parameters (§7.1).
@@ -410,6 +412,11 @@ except on path parameters (§7.1).
   operations of different kinds, is an error (§7.2), so the routes package's
   `Mount` can ask for the one kind of guard (§10.3).
 - Name: the `operationId` with its first letter upper-cased.
+- (A19) Fields: each name that a request sends a value under, once for the
+  document: path, query, header and cookie parameters, and the properties of
+  every body, JSON or form. A nested property's path has a dot
+  (`device.id`), an array's elements are under the array's name, a property
+  that is `readOnly` isn't sent, and a schema that holds itself stops there.
 - Pattern: the path, with `{param}` kept; `operation` is the `operationId`;
   `source` is the spec's path.
 
@@ -440,6 +447,8 @@ Go names, resolved by the producer:
 | Permission `alias` | (A7) Retired with `from` (A15) |
 | `source` | The handler package's directory, or the spec's path, relative to the module root |
 | `callers` | (A18) On `surface: json` only, and required there: `sessions` or `keys`, the one kind of caller the API's guard admits. A `keys` document has no `session` route and no `withinSeconds`. `routesv1.Check` refuses it on `html`, missing on `json`, or any other value |
+| `fields` | (A19) Optional, on `surface: json` only: the names that requests send values under, each with `path` and `var` |
+| Field `var` | (A19) `Field` (path, query, body), `Header` or `Cookie`, then the name's words, each with its first letter upper-cased, or `x-go-name`; a nested property's names are joined with `_` (`device.id` → `FieldDevice_Id`, beside `deviceId` → `FieldDeviceId`) |
 
 ## 9. Generators
 
@@ -504,6 +513,17 @@ func Register(mux *http.ServeMux, h Handler, g handlers.Guard, opts ...handlers.
 // handlers.SessionGuard for callers: sessions (authguard), handlers.KeyGuard
 // for callers: keys (keyguard). Mounting the other kind doesn't compile.
 func Mount(mux *http.ServeMux, g handlers.<SessionGuard|KeyGuard>, spec *openapi3.T, register func(rt *openapi.Router), opts ...handlers.Option)
+```
+
+(A19) The package has a constant for each field of the document, so a refusal
+that names a field can't name one that isn't there:
+
+```go
+const (
+	FieldDevice_Id       openapi.Field = "device.id"
+	FieldPhone           openapi.Field = "phone"
+	HeaderIdempotencyKey openapi.Field = "Idempotency-Key"
+)
 ```
 
 Admin pages (§10.2) keep `handlers.Guard`: a page is only ever a
@@ -748,6 +768,10 @@ request is judged by its session, so a key with no session is
 
 ```go
 package openapi // import "github.com/epistemer/handlers/openapi"
+
+// (A19) Field is a name that a request of the API sends a value under, as its
+// document declares it. The generated routes package has a constant for each.
+type Field string
 
 // Router implements oapi-codegen's ServeMux interface.
 type Router struct{ /* unexported */ }
@@ -1152,3 +1176,4 @@ client SDK pipeline; a language server in the Claude Code plugin.
 - **A15** (2026-12-16, for v0.9.0 (was v0.8.0 until v0.8.0 shipped A17 on 2026-12-20), decided by epistemer on 2026-12-16): the route table carries the permission itself, not its key. `Route.Permission` is a `handlers.Perm` (`Key() string`), which `*access.Perm` implements, so the root module still doesn't require auth; the routes template writes the generated variable (`PermOrdersManage`), or the variable of a permission declared elsewhere: another routes package's (`apiroutes.PermOrdersRead`) or one business code declares (`shop.CancelOrders`). Importing a permission has one form, `//h:perm <Name> from <package>` (`x-permission: <Name> from <import path>`): an exported `*access.Perm` of a package the handler's file imports, checked by `gen`, `vet` and the language server, so a missing one fails the build of the routes (§4.2). **Breaking:** A7's `<key> from <package>` is retired, with an error that gives the line to write instead; `routes/v1` permissions lose `from` and `alias`, and gain `package.path` and a route's `permissionGo` (`import`, `alias`, `name`); routes packages that import permissions from each other in a circle are an error of the routes generator (they would import each other). `Mount` panics when a route's `Auth` and `Permission` disagree; `authguard` checks the `*access.Perm` by identity and refuses any other value; `handlerstest.Guard.Granted` is keyed by the value, with `handlerstest.Perm` for tests. Every handler still gets its own permission by default, and `perm` and `auth` only change that default: share one, opt out, or use one declared elsewhere. The design is [ADR 0010](adr/0010-typed-route-permissions.md).
 - **A17** (2026-12-20, for v0.8.0, Claude, under neozp D19; found by zaynpay's R10): `//h:perm <key> from -` and `x-permission: <key> from -`, a permission declared by Go code outside every routes package, so a routes package whose permissions a business package also declares stopped panicking at start with `access: permission "<k>" declared twice`. **Retired in v0.9.0 by A15** (epistemer, 2026-12-16: "Use one form"): the route imports the business package's variable, `//h:perm PermOrdersRead from <package>`, and the generator declares nothing for it; `from -` fails with that line.
 - **A18** (2026-12-20, for v0.9.0, decided by epistemer on 2026-12-20: "one guard per caller kind"; asked for by zaynpay, whose device agents and partner API keys must never reach the permissions staff hold through groups, as zp kept its API and its dashboard apart): **Breaking.** A guard admits one kind of caller and says which, `Callers() handlers.Sessions` or `Callers() handlers.Keys` (`handlers.SessionGuard`, `handlers.KeyGuard`, §11.2). `authguard.New` returns a `SessionGuard` and admits sessions only; its `Permissions` is `Can` alone, and A13's API-key half (`WithAPIKeys`, its options, `KeyFrom` and its errors) moves to a new module, `handlers/keyguard` (§11.9), whose `Permissions` is the owner's own record (`Check`) and whose `Prepare` refuses session routes, pages and fresh-proof windows. `keyguard/keyguardtest` takes over A16's draft shared store test. `handlers openapi` decides a document's callers from its operations' schemes and refuses a document that mixes them (§7.2, §7.4); `routes/v1` carries it as `callers`, required on `json` (§8); the generated `Mount` asks for a `SessionGuard` or a `KeyGuard`, so a document that lists keys can't be mounted on authguard and the reverse doesn't compile (§10.3). This settles A14's open point: the spec's security list now decides which guard serves a route, at build time. Pages keep `handlers.Guard`. `handlerstest.SessionGuard` and `KeyGuard` wrap any guard for tests.
+- **A19** (2026-12-25, for v0.10.0, Claude, step 9 of zaynpay's plan against magic strings, "one constant per request field path"; zaynpay issue 163): `handlers openapi` writes `fields` in `routes/v1`, and the routes package has a constant of the new type `openapi.Field` for each: `Field…`, `Header…`, `Cookie…` (§7.4, §8, §10.3). A code names a field of a refusal by its constant, so one that the document drops or renames stops the build. A document whose field names give one Go name twice is refused until one has `x-go-name`. `cmd/v0.10.0` writes a type that `openapi/v0.10.0` has: raise both together.

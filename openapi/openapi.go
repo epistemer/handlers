@@ -16,6 +16,12 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 )
 
+// Field is a name that a request of the API sends a value under, as its document
+// declares it. The generated routes package has a constant for each: Field… for a
+// path or query parameter and a body's property, where a nested one is
+// Field…_… for "device.id", and Header… and Cookie… for those parameters.
+type Field string
+
 // Router implements oapi-codegen's ServeMux interface.
 type Router struct {
 	mux        *http.ServeMux

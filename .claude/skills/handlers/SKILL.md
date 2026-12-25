@@ -503,6 +503,13 @@ path parameters is refused.
   `x-within on the document: put it on each operation`).
 - **Errors:** `#/components/schemas/Error` must have string `code` and
   `message`, and every `4XX`/`5XX`/`default` JSON response must use it.
+- **Field names (A19):** the routes package has a constant of type `openapi.Field` for each
+  name that a request sends a value under: `Field…` (path, query, a body's property),
+  `Header…`, `Cookie…`. A nested property is `FieldDevice_Id` for `device.id`; an array's
+  elements are under the array's name. Name a refusal's field by its constant, never by a
+  string. `x-go-name` on a parameter or property sets the name, which two fields of one Go
+  name need (`fields "<a>" and "<b>" (at …) both give the Go name …: set x-go-name on one`).
+  From the releases after `cmd/v0.9.0` and `openapi/v0.9.0`: raise both together.
 - Run `oapi-codegen` (e.g. via `go:generate`) with `std-http-server: true`,
   `strict-server: true`, `models: true`, `embedded-spec: true` (`GetSpec()`):
 
