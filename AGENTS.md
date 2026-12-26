@@ -19,9 +19,8 @@ live in `dev/`.
   the engine: never check a directive anywhere else.
 - Producers resolve every Go name and hand templates finished literals; the
   trivial generators only render (genx ADR 0001 §7).
-- zp (`/home/epistemer/zp`) is private and read-only. Keep its names, routes
-  and spec out of this repository, which is public: examples and tests use a
-  toy shop. zp's own issues are out of scope.
+- This repository is public: examples and tests use a toy shop, never a
+  private app's names or details.
 - Every working session adds an entry to docs/status.md.
 
 ## Skills

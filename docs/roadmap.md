@@ -47,7 +47,7 @@ openapi.yaml ── the server generator S2 picks ─► the API's types and ser
 | [M2](#m2--admin-routes) | Directives checked and generated: routes, labels, permissions, runtime | M1 |
 | [M3](#m3--the-api) | The OpenAPI producer and the API server on the same domain | M2 |
 | [M4](#m4--editors-and-agents) | Language server, VS Code extension, Claude Code plugin, Gemini extension | M2 |
-| [M5](#m5--an-example-and-zp) | An example app; a comparison with zp | M3, M4 |
+| [M5](#m5--an-example-and-a-trial) | An example app; a trial on a large set of routes | M3, M4 |
 | [M6](#m6--v010) | Docs, the skill, `v0.1.0` | M5 |
 
 M3 and M4 are independent and can run side by side.
@@ -63,8 +63,8 @@ M3 and M4 are independent and can run side by side.
 5. If the behaviour differs from interface.md, that document is amended in
    the same PR.
 6. A new dependency needs an ADR.
-7. Nothing of zp's routes, spec or schema names enters the repository or its
-   history.
+7. Examples and tests use a toy shop, never a private app's names or
+   details.
 
 ---
 
@@ -80,8 +80,8 @@ M3 and M4 are independent and can run side by side.
 
 | ✓ | ID | Item | Size | Done when |
 |---|----|------|------|-----------|
-| ☑ | M1.1 | **S1: zp census.** On a copy of zp in a scratch folder, run every admin route through the draft rules of brief §5: directive shapes, how many fail which check, wildcard conversions and `ServeMux` conflicts, parameter types, auth levels, page/action pairs (Q1) | M | [ADR 0002](adr/0002-spike-s1-census.md) with counts only. Every zp route expressible, or the grammar amended |
-| ☑ | M1.2 | **S2: the API server.** ogen, oapi-codegen's strict `std-http` server, and oapi-codegen's types with this package's `routes` template, on a toy spec with zp's shapes (decimal money, multipart, bearer, the error envelope, a `/api/v1` prefix, request validation, OpenAPI 3.0 and 3.1) | M | [ADR 0003](adr/0003-spike-s2-api-server.md) picks one against brief §10 and pins the OpenAPI version. **Kill criterion:** if none meets §10 without patching generated code, or none keeps one path matcher with the route in the context before the guard, `routes` renders the API over oapi-codegen's types |
+| ☑ | M1.1 | **S1: a census of routes.** In a scratch folder, run a large set of admin routes through the draft rules of brief §5: directive shapes, which checks they fail, wildcard conversions and `ServeMux` conflicts, parameter types, auth levels, page/action pairs (Q1) | M | [ADR 0002](adr/0002-spike-s1-census.md). Every route expressible, or the grammar amended |
+| ☑ | M1.2 | **S2: the API server.** ogen, oapi-codegen's strict `std-http` server, and oapi-codegen's types with this package's `routes` template, on a toy spec (decimal prices, multipart, bearer, the error envelope, a `/api/v1` prefix, request validation, OpenAPI 3.0 and 3.1) | M | [ADR 0003](adr/0003-spike-s2-api-server.md) picks one against brief §10 and pins the OpenAPI version. **Kill criterion:** if none meets §10 without patching generated code, or none keeps one path matcher with the route in the context before the guard, `routes` renders the API over oapi-codegen's types |
 | ☑ | M1.3 | **S3: editors and agents.** A Go LSP library; a prototype of the engine's two passes (brief §11) timed on a generated 200-route package; the Claude Code plugin's LSP beside gopls and its PostToolUse hook, end to end | S | [ADR 0004](adr/0004-spike-s3-editors-and-agents.md) with the timings; Q6 answered |
 | ☑ | M1.4 | `routes/v1`: JSON schema and conformance files (valid, and one invalid file per rule with its message), as genx's `testdata/labels/` | S | Files merged, with a test that reads them |
 | ☑ | M1.5 | **Freeze the interface.** `docs/interface.md`: the grammar, every diagnostic with its severity and message, the producers' flags, the generators and their parameters, the files they write, the generated Go, keys and permission defaults, the OpenAPI extensions, the runtime API | M | Locked on epistemer's instruction, 2026-11-18 ([interface.md](interface.md), [review 0005](reviews/0005-interface.md)) |
@@ -90,7 +90,7 @@ M3 and M4 are independent and can run side by side.
 
 | ✓ | ID | Item | Size | Done when |
 |---|----|------|------|-----------|
-| ☑ | M2.1 | `internal/directive`, the rule engine, and `handlers vet` | M | Every §5.3 diagnostic tested on toy packages, zp's faults among them |
+| ☑ | M2.1 | `internal/directive`, the rule engine, and `handlers vet` | M | Every §5.3 diagnostic tested on toy packages, S1's faults among them |
 | ☑ | M2.2 | `handlers gen`, the directive producer, with `-check` and the removed-key warning (`-baseline <git ref>`) | M | `genxtest.AssertGenerated` in a nested module; the warning's tests, against the file and against a git ref |
 | ☑ | M2.3 | `routes` generator: interface, `Register`, binding, URL builders, the route table | M | Golden files; httptest of binding, 400, 404 and 405 in both formats, `{$}` at the root, `rest` parameters in URL builders, route in context before the guard, panic without a guard |
 | ☑ | M2.4 | `labels` generator | S | Conformance passes; `i18ntest` shows a translation on a route and a parameter |
@@ -114,12 +114,12 @@ M3 and M4 are independent and can run side by side.
 | ☑ | M4.3 | `dev/claude-plugin` (the hook; the skill comes in M6.2; no language server, ADR 0004) and `.claude-plugin/marketplace.json` | S | `claude plugin validate` passes in CI; a CI test feeds the hook a PostToolUse payload for a file with a fault and checks its JSON answer |
 | ☑ | M4.4 | `dev/gemini-extension` | S | A CI test feeds its hook a payload for a file with a fault and checks the answer |
 
-## M5 — An example and zp
+## M5 — An example and a trial
 
 | ✓ | ID | Item | Size | Done when |
 |---|----|------|------|-----------|
 | ☑ | M5.1 | `examples/shop`: an app on cfgx, i18n, genx, models, errors, auth and handlers, with admin pages and an API | M | CI green on all three OSes; `genxtest.AssertGenerated` |
-| ☑ | M5.2 | zp, on a copy in a scratch folder: convert the directives, generate, and compare routes, keys and URLs with zp's; time a run. Moving zp is out of scope | S | Every zp route generated with the same method, path and key, or the difference explained; numbers in the status log |
+| ☑ | M5.2 | S1's routes, in a scratch folder: convert the directives, generate, and compare routes, keys and URLs with the originals; time a run. Moving an existing app onto neozp is out of scope | S | Every route generated with the same method, path and key, or the difference explained; numbers in the status log |
 
 ## M6 — v0.1.0
 
@@ -207,7 +207,7 @@ M3 and M4 are independent and can run side by side.
 7. A golangci-lint plugin over the rule engine.
 8. In `handlers/middleware` (neozp D4, D12 R3, 2026-11-30): request ids,
    access logs, security headers, compression, health checks and rate
-   limiting. zp has each; Confab hasn't asked for any yet.
+   limiting. Confab hasn't asked for any yet.
 
 No method override: a form POST with `_method` never reaches a DELETE,
 PATCH or PUT route (H6 dropped by epistemer on 2026-11-30, neozp D11). A
@@ -217,7 +217,7 @@ route that must work without script is declared POST.
 
 | Risk | Likelihood / impact | Mitigation |
 |------|---------------------|------------|
-| A zp route the grammar can't express, or a pattern `ServeMux` refuses | Medium / medium | S1 before the freeze |
+| A route the grammar can't express, or a pattern `ServeMux` refuses | Medium / medium | S1 before the freeze |
 | No OpenAPI generator meets brief §10 | Low / high | S2's kill criterion |
 | The language server is slow on a large package | Medium / medium | Only the syntax pass runs on change; S3 measures both passes |
 | Too many permissions to manage | Medium / low | S1's count, `//h:perm`, groups in `auth/access` |
