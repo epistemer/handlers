@@ -5,8 +5,7 @@ taken for you, what's next, and what's waiting on you.
 
 ## 2026-12-25 - A constant for each request field of an API (A19)
 
-- Asked for by zaynpay (its issue 163): an app names a field by hand where
-  its API refuses a value, and nothing says when the document hasn't it.
+- Why: an app names a field by hand where its API refuses a value, and nothing says when the document hasn't it.
 - **Landed:** `handlers openapi` writes the document's request fields into
   `routes/v1`, and the routes package has a constant for each, of
   `openapi.Field`.
@@ -18,7 +17,7 @@ taken for you, what's next, and what's waiting on you.
   The first draft joined them without one, and a try on an app's own
   document showed that.
 - **Next:** release `openapi/v0.10.0` with `cmd/v0.10.0` once another model
-  has read it, then zaynpay's names move.
+  has read it.
 
 ## 2026-12-23 - The skill names keyguard v0.1.1
 
