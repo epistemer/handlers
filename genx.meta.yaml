@@ -164,6 +164,7 @@ generators:
           imports: (([ $doc.routes[].params[] | select(.import != "") | {alias: .alias, path: .import} ]
                      + [ $doc.routes[] | perm_ref($doc; $all) | .pkg | select(. != null) ])
                     | unique_by(.path) | sort_by(.path)),
+          fields: ($doc.fields // []),
           routes: $routes
         }
     out: '"\(.package.dir)/zz_\(.package.name)_routes.go"'

@@ -1,0 +1,145 @@
+{
+  "domain": "routes/v1",
+  "producer": "handlers",
+  "source": "fields/spec.yaml",
+  "package": {
+    "name": "out",
+    "dir": "out",
+    "path": "example.com/api/out"
+  },
+  "surface": "json",
+  "callers": "sessions",
+  "prefix": "",
+  "routes": [
+    {
+      "key": "get_order",
+      "method": "GET",
+      "pattern": "/orders/{orderId}",
+      "name": "GetOrder",
+      "var": "L10nGetOrder",
+      "text": "Get Order",
+      "auth": "permission",
+      "view": false,
+      "search": false,
+      "params": [
+        {
+          "name": "orderId",
+          "go": "orderId",
+          "var": "L10nGetOrderOrderId",
+          "type": "string",
+          "import": "",
+          "parse": "string",
+          "kind": "segment",
+          "label": "Order Id"
+        }
+      ],
+      "permission": "get_order",
+      "operation": "getOrder"
+    },
+    {
+      "key": "put_order",
+      "method": "PUT",
+      "pattern": "/orders/{orderId}",
+      "name": "PutOrder",
+      "var": "L10nPutOrder",
+      "text": "Put Order",
+      "auth": "permission",
+      "view": false,
+      "search": false,
+      "params": [
+        {
+          "name": "orderId",
+          "go": "orderId",
+          "var": "L10nPutOrderOrderId",
+          "type": "string",
+          "import": "",
+          "parse": "string",
+          "kind": "segment",
+          "label": "Order Id"
+        }
+      ],
+      "permission": "put_order",
+      "operation": "putOrder"
+    }
+  ],
+  "permissions": [
+    {
+      "key": "get_order",
+      "var": "PermGetOrder",
+      "text": "Get Order",
+      "level": "verified"
+    },
+    {
+      "key": "put_order",
+      "var": "PermPutOrder",
+      "text": "Put Order",
+      "level": "verified"
+    }
+  ],
+  "fields": [
+    {
+      "var": "CookieTheme",
+      "path": "theme"
+    },
+    {
+      "var": "Field2ndLine",
+      "path": "2nd_line"
+    },
+    {
+      "var": "FieldCreatedAfter",
+      "path": "created_after"
+    },
+    {
+      "var": "FieldCreatedAfterOld",
+      "path": "createdAfter"
+    },
+    {
+      "var": "FieldIdempotencyKey",
+      "path": "idempotencyKey"
+    },
+    {
+      "var": "FieldLines",
+      "path": "lines"
+    },
+    {
+      "var": "FieldLines_Bundle",
+      "path": "lines.bundle"
+    },
+    {
+      "var": "FieldLines_Sku",
+      "path": "lines.sku"
+    },
+    {
+      "var": "FieldNote",
+      "path": "note"
+    },
+    {
+      "var": "FieldOrderId",
+      "path": "orderId"
+    },
+    {
+      "var": "FieldReceipt",
+      "path": "receipt"
+    },
+    {
+      "var": "FieldShipping",
+      "path": "shipping"
+    },
+    {
+      "var": "FieldShipping_City",
+      "path": "shipping.city"
+    },
+    {
+      "var": "FieldShipping_Note",
+      "path": "shipping.note"
+    },
+    {
+      "var": "HeaderIdempotencyKey",
+      "path": "Idempotency-Key"
+    },
+    {
+      "var": "HeaderXAppBuild",
+      "path": "X-App-Build"
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+openapi: 3.0.3
+info: {title: The names of request fields, version: 1.0.0}
+security: [{bearer: []}]
+paths:
+  /orders/{orderId}:
+    parameters:
+      - {name: X-App-Build, in: header, schema: {type: string}}
+    get:
+      operationId: getOrder
+      parameters:
+        - {name: orderId, in: path, required: true, schema: {type: string}}
+        - {name: created_after, in: query, schema: {type: string}}
+        - {name: createdAfter, in: query, x-go-name: CreatedAfterOld, schema: {type: string}}
+        - {name: theme, in: cookie, schema: {type: string}}
+      responses: {"200": {description: ok}}
+    put:
+      operationId: putOrder
+      parameters:
+        - {name: orderId, in: path, required: true, schema: {type: string}}
+        - {name: Idempotency-Key, in: header, schema: {type: string}}
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Order"}
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                idempotencyKey: {type: string}
+                receipt: {type: string, format: binary}
+      responses: {"204": {description: ok}}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  schemas:
+    Order:
+      allOf:
+        - $ref: "#/components/schemas/Stamped"
+        - type: object
+          properties:
+            note: {type: string}
+            2nd_line: {type: string}
+            shipping: {$ref: "#/components/schemas/Address"}
+            lines:
+              type: array
+              items:
+                type: object
+                properties:
+                  sku: {type: string}
+                  bundle: {$ref: "#/components/schemas/Order"}
+    Stamped:
+      type: object
+      properties:
+        createdAt: {type: string, readOnly: true}
+    Address:
+      type: object
+      properties:
+        city: {type: string}
+        note: {type: string}
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        answerOnly: {type: string}

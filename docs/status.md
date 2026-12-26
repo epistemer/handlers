@@ -3,6 +3,22 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-25 - A constant for each request field of an API (A19)
+
+- Why: an app names a field by hand where its API refuses a value, and nothing says when the document hasn't it.
+- **Landed:** `handlers openapi` writes the document's request fields into
+  `routes/v1`, and the routes package has a constant for each, of
+  `openapi.Field`.
+- **Decided for you:** one constant for a name in the whole document, not one
+  an operation, since a refusal is often written where several operations
+  meet. Headers have their own prefix, since a document can have
+  `Idempotency-Key` and, in a body, `idempotencyKey`. A nested name is
+  joined with an underscore, since it can have `device.id` and `deviceId`.
+  The first draft joined them without one, and a try on an app's own
+  document showed that.
+- **Next:** release `openapi/v0.10.0` with `cmd/v0.10.0` once another model
+  has read it.
+
 ## 2026-12-23 - The skill names keyguard v0.1.1
 
 - The skill's two lines on releases said `keyguard/v0.1.0`, and its limiter

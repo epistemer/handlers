@@ -14,6 +14,16 @@ import (
 // Prefix is the mount prefix for this package's routes.
 const Prefix = "/api/v1"
 
+// The names that requests send values under, as the API's document has them.
+const (
+	FieldCode     openapi.Field = "code"
+	FieldEmail    openapi.Field = "email"
+	FieldFlow     openapi.Field = "flow"
+	FieldOrderId  openapi.Field = "orderId"
+	FieldPassword openapi.Field = "password"
+	FieldStatus   openapi.Field = "status"
+)
+
 // Routes is the package's route table, in declaration order.
 var Routes = []handlers.Route{
 	{

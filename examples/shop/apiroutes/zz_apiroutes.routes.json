@@ -97,5 +97,31 @@
       "text": "Orders Read",
       "level": "verified"
     }
+  ],
+  "fields": [
+    {
+      "var": "FieldCode",
+      "path": "code"
+    },
+    {
+      "var": "FieldEmail",
+      "path": "email"
+    },
+    {
+      "var": "FieldFlow",
+      "path": "flow"
+    },
+    {
+      "var": "FieldOrderId",
+      "path": "orderId"
+    },
+    {
+      "var": "FieldPassword",
+      "path": "password"
+    },
+    {
+      "var": "FieldStatus",
+      "path": "status"
+    }
   ]
 }

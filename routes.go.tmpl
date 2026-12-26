@@ -24,6 +24,16 @@ import (
 // Prefix is the mount prefix for this package's routes.
 const Prefix = {{printf "%q" .prefix}}
 
+{{- if .fields}}
+
+// The names that requests send values under, as the API's document has them.
+const (
+{{- range .fields}}
+	{{.var}} openapi.Field = {{printf "%q" .path}}
+{{- end}}
+)
+{{- end}}
+
 // Routes is the package's route table, in declaration order.
 var Routes = []handlers.Route{
 {{- $surface := .surface_const}}
