@@ -37,10 +37,10 @@ suite('resolve', () => {
 	});
 
 	test('a module without the tool and nothing on PATH starts nothing', async () => {
-		const probe = fake(['/zp/go.mod'], []);
-		const res = await resolve('/zp/handler/admin/orders.go', undefined, probe);
+		const probe = fake(['/shop/go.mod'], []);
+		const res = await resolve('/shop/handler/admin/orders.go', undefined, probe);
 		assert.strictEqual(res.kind, 'none');
-		assert.strictEqual(res.kind === 'none' && res.module, path.resolve('/zp'));
+		assert.strictEqual(res.kind === 'none' && res.module, path.resolve('/shop'));
 		assert.match(res.kind === 'none' ? res.reason : '', /has no tool github\.com\/epistemer\/handlers\/cmd\/handlers/);
 	});
 
@@ -61,17 +61,17 @@ suite('resolve', () => {
 	});
 
 	test('an explicit handlers.command is used as written', async () => {
-		const probe = fake(['/zp/go.mod'], []);
-		const res = await resolve('/zp/a.go', ['/opt/handlers', 'lsp', '-x'], probe);
+		const probe = fake(['/shop/go.mod'], []);
+		const res = await resolve('/shop/a.go', ['/opt/handlers', 'lsp', '-x'], probe);
 		assert.deepStrictEqual(res.kind === 'start' && [res.command, res.args, res.cwd], [
 			'/opt/handlers',
 			['lsp', '-x'],
-			path.resolve('/zp'),
+			path.resolve('/shop'),
 		]);
 	});
 
 	test('a missing tool is final, a failing go is transient', async () => {
-		const missing = await resolve('/zp/a.go', undefined, fake(['/zp/go.mod'], []));
+		const missing = await resolve('/shop/a.go', undefined, fake(['/shop/go.mod'], []));
 		assert.strictEqual(missing.kind === 'none' && missing.transient, false);
 		const failed = await resolve('/app/a.go', undefined, fake(['/app/go.mod'], [], undefined, 'timed out after 180 s'));
 		assert.strictEqual(failed.kind === 'none' && failed.transient, true);

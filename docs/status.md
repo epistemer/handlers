@@ -8,9 +8,9 @@ taken for you, what's next, and what's waiting on you.
 - **Asked by you:** the extension "keeps on crashing", and the middle
   keywords (`from`) should be highlighted as keywords.
 - **Why it crashed:** every logged failure (four windows, Dec 6–10, all on
-  zp) was `go: no such tool "handlers"`. 0.1.0 ran `go tool handlers lsp` in
+  one app) was `go: no such tool "handlers"`. 0.1.0 ran `go tool handlers lsp` in
   the first workspace folder whatever file was open, and activated on every
-  Go file, so a module without the tool (zp, this repository's root) failed
+  Go file, so a module without the tool (this repository's root, for one) failed
   five times and gave up with errors. Never a panic in the server.
 - **Landed:** 0.2.0 resolves the server per Go file, in the agent hooks'
   order: `go tool handlers lsp` in the file's own module (nearest `go.mod`)
