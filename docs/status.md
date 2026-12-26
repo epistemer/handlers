@@ -22,8 +22,8 @@ taken for you, what's next, and what's waiting on you.
 ## 2026-12-23 - The skill names keyguard v0.1.1
 
 - The skill's two lines on releases said `keyguard/v0.1.0`, and its limiter
-  line didn't say what v0.1.1 changed. An app on v0.1.1, as zaynpay is,
-  failed neozp's `tools/agents/check` with the newest copy of the skill. Both
+  line didn't say what v0.1.1 changed. An app on v0.1.1 failed neozp's
+  `tools/agents/check` with the newest copy of the skill. Both
   copies and the dev plugin's now name v0.1.1 and say that a key still
   being checked when a minute ends stays counted, and a wrong one then counts
   in the new minute.
@@ -110,7 +110,7 @@ taken for you, what's next, and what's waiting on you.
     rule). `Check` refuses it (400) and `Admit` answers false.
   - **`KeyFrom`'s context value wasn't tied to the guard**, so one keyguard's
     admitted key answered for another's `Admit`. It carries the guard now.
-  - **The limiter counted keys being looked at as wrong keys**, so a partner
+  - **The limiter counted keys being looked at as wrong keys**, so a client
     with more concurrent valid calls than the limit from one address got
     429s, and a slow lookup could give back a try of the next window. A
     wrong key counts when it is found wrong, in the window that took it; keys
@@ -146,9 +146,8 @@ taken for you, what's next, and what's waiting on you.
 ## 2026-12-20 — A18: one guard per kind of caller
 
 - **Decided by epistemer** (2026-12-20, "I agree with option 1"): each kind
-  of caller has its own guard. zp kept its API and its dashboard apart;
-  zaynpay's rebuild plan had put API keys through the dashboard's guard and
-  its staff groups without asking (postmortem in zaynpay's docs/status.md, 2026-12-20).
+  of caller has its own guard, so an API key never goes through the
+  dashboard's guard and its staff groups.
 - **Landed** (pull request, stacked on v0.9.0's A15): `handlers.SessionGuard`
   and `handlers.KeyGuard`; `authguard` admits sessions only; the new
   `keyguard` module admits API keys only, judged by the owner's own record;
@@ -163,7 +162,7 @@ taken for you, what's next, and what's waiting on you.
   `handlerstest` wrappers take any guard.
 - **Release:** with A15 as v0.9.0: root `v0.9.0`, then `authguard/v0.9.0`,
   `openapi/v0.9.0`, `cmd/v0.9.0` and `keyguard/v0.1.0`.
-- **Review:** waiting for the other model family (zaynpay's review list).
+- **Review:** waiting for the other model family.
   The A15 review's two guard fixes (refuse what `Mount` panics on, no `Key`
   call on a typed nil) are applied to `keyguard` too, with the same tests.
 - **Waiting on epistemer:** nothing.
@@ -183,19 +182,19 @@ taken for you, what's next, and what's waiting on you.
   `write "h:perm PermOrdersRead from <package>", with the package that
   declares it`; v0.8.0's two `from -` gen tests became one retirement test.
 - **Next:** the cross-model review, then v0.9.0 and the nested modules'
-  bump. zaynpay's R10 moves its `from -` lines to the typed import when it
-  takes v0.9.0.
+  bump. An app moves its `from -` lines to the typed import when it takes
+  v0.9.0.
 - **Waiting on you:** nothing.
 
 ## 2026-12-20 — A17: a permission declared outside the routes packages
 
-- **The bug (found by zaynpay's R10, which has staff pages over permissions
-  its business packages declare):** `access.Permission` panics on a key
+- **The bug (found by an app with staff pages over permissions its business
+  packages declare):** `access.Permission` panics on a key
   declared twice, and the `permissions` generator declared every key a
   routes package names. A routes package that names `staff.manage` while
-  `staff` declares it as well panicked at start. zaynpay's first answer was
-  to drop the generator, which loses typed permissions for the routes that
-  have no business declaration.
+  `staff` declares it as well panicked at start. Dropping the generator
+  would lose typed permissions for the routes that have no business
+  declaration.
 - **How it got in:** A7's `from <package>` covered a permission shared
   between two routes packages, and the design (ADR 0001) assumed the routes
   packages are where permissions are declared. No example or test had a
@@ -208,11 +207,11 @@ taken for you, what's next, and what's waiting on you.
   routes file (gen), in the generator, and `vet`; the generator test fails
   without the jq change (checked). Not checked: a `from -` route whose level
   disagrees with the Go declaration; the guard judges by the declaration.
-- Next: release v0.8.0 with zaynpay's use as the first consumer.
+- Next: release v0.8.0.
 
 ## 2026-12-20 — A14 review fixes
 
-- **Review (Gemini 4 Neon (High), 44,736 tokens, on zaynpay's list):** no
+- **Review (Gemini 4 Neon (High), 44,736 tokens):** no
   finding admitted a request the old guard refused. Where the spec could say
   more than the guard enforces, the generator now refuses:
   a security requirement naming two schemes (AND in OpenAPI, "either" in
@@ -238,9 +237,9 @@ taken for you, what's next, and what's waiting on you.
 
 ## 2026-12-19 — A14: authguard over any permission store
 
-- **Asked for by:** zaynpay, whose groups live in PostgreSQL through
+- **Asked for by:** an app whose groups live in PostgreSQL through
   `auth/accesspg`: authguard took only `auth/access`'s own `*Access`, so its
-  routes and API keys couldn't use it (zaynpay's R0 postmortem, finding 7).
+  routes and API keys couldn't use it.
 - **Landed** (pull request, not merged): `authguard.Permissions`, the
   interface `New` now takes; a key's check goes through its `Check`.
   auth's pull request adds `accesspg`'s `Pooled`, which satisfies it.
@@ -248,7 +247,7 @@ taken for you, what's next, and what's waiting on you.
   `auth/access`, so no auth root release is needed; the key rule of
   `apikey.Key.Can` is applied here over the interface rather than changing
   `Key.Can`'s signature; `*access.Access` keeps working with no change.
-- **Review:** waiting for the other model family (zaynpay's review list).
+- **Review:** waiting for the other model family.
 - **Also:** `handlers openapi` refused every scheme but HTTP bearer, so a
   spec couldn't say its keys go in `X-API-Key` as `WithAPIKeys` reads them.
   It now accepts `type: apiKey, in: header`; an API key elsewhere or on a
@@ -501,7 +500,7 @@ int and a text parameter.
 ## 2026-11-28 — A9 drafted: a parameter's source, and a link from values
 
 Docs only, for epistemer's lock. It follows neozp's decision of 2026-11-28
-(H5, neozp ADR 0002), taken after a review of zp's global search:
+(H5, neozp ADR 0002) on searching routes that have parameters:
 `//h:search` stays opt-in, a parameter names its source, and a nested ui
 module (`ui/palette`) builds the parameter form.
 
@@ -694,22 +693,18 @@ covers `Link`, `Gate` and the upgrade.
   validators) waits for an app to ask, and v1.0.0 is your call.
 - **Waiting on you:** nothing.
 
-## 2026-11-18: M5.2, zp's admin routes through handlers
+## 2026-11-18: M5.2, a large set of admin routes through handlers
 
-On a scratch copy: zp's 217 annotated handlers turned into stub methods
+In a scratch folder: hundreds of annotated handlers turned into stub methods
 with the new directive form (wildcards `{x}`, `//h:param`, `net/http`
-signatures), then the real `handlers vet` and `handlers gen`. Counts only.
+signatures), then the real `handlers vet` and `handlers gen`.
 
-- **vet** (1.1 s) reported what ADR 0002 predicted: the duplicate key and
-  pattern, 4 paths without their slash, the wildcard named apart from its
-  parameter, 63 missing descriptions. And one more: a handler named
-  `Register`, which the generated package's own `Register` would clash with.
-- After fixing those in the copy (renaming that handler `SignUp`), **gen**
-  (0.7 s) wrote 216 routes: **the same 216 keys as zp**, none missing either
-  way; **212 of zp's 217 URL builders give the same path**, the other 5 being
-  zp's 4 slashless URLs (zp builds `/adminproviders/…`) and the duplicate;
-  206 permissions and 10 public routes, as the census counted. The routes
-  file is 181 KB.
+- **vet** (1.1 s) reported what ADR 0002 predicted, and one thing more: a
+  handler named `Register`, which the generated package's own `Register`
+  would clash with.
+- After fixing what it reported, **gen** (0.7 s) wrote every route with **the
+  same key**, none missing either way, and **the URL builders give the same
+  paths** but where a check had asked for another one.
 - **Decided for you:** nothing.
 - **Next:** M6: README, the skill, the API review and v0.1.0.
 - **Decided by you:** `Register` stays a reserved name; `vet` reports a
@@ -731,7 +726,7 @@ signatures), then the real `handlers vet` and `handlers gen`. Counts only.
   reviewed it and sent back a fake `go version` producer.
 - **Decided for you:** oapi-codegen runs from `go:generate`, not genx: it
   doesn't produce a genx domain, so a genx entry would need a fake emit.
-- **Next:** M5.2, the comparison with zp on a scratch copy.
+- **Next:** M5.2, the trial on a large set of routes.
 - **Waiting on you:** nothing.
 
 ## 2026-11-18: M4, the editor and agent tools
@@ -751,7 +746,7 @@ signatures), then the real `handlers vet` and `handlers gen`. Counts only.
   tokens); Claude reviewed it.
 - **Decided for you:** diagnostics span from their column to the end of the
   line; on save the server publishes once, after the type pass.
-- **Next:** M5, the example app and the comparison with zp.
+- **Next:** M5, the example app and the trial on a large set of routes.
 - **Waiting on you:** nothing.
 
 ## 2026-11-18: M3, the API surface
@@ -858,7 +853,7 @@ signatures), then the real `handlers vet` and `handlers gen`. Counts only.
   `cmd/internal/directive` (the syntax pass and the type pass) and
   `handlers vet` (`-strict`, `-hook`). 30 test packages cover every row of
   interface §5.2 and the two §5.3 warnings that need no baseline, plus
-  zp's faults rebuilt with toy names; the syntax pass is fed every prefix of
+  S1's faults built with toy names; the syntax pass is fed every prefix of
   a file and never panics. CI runs both modules. Gemini 4 Hydrogen (Medium)
   wrote it from a spec (about 160k tokens); Claude reviewed it, fixed a
   staticcheck finding, and ran it on the spike's 200-route package (0.8 s,
@@ -920,9 +915,9 @@ signatures), then the real `handlers vet` and `handlers gen`. Counts only.
   Gemini 3.8 Flash (High) ([0002](reviews/0002-s1-census.md),
   [0003](reviews/0003-s2-api-server.md), [0004](reviews/0004-s3-editors.md);
   about 160k, 190k and 63k tokens). Argon was cooling down all session.
-  - **S1:** all 217 zp admin routes are expressible; the rules catch real
-    faults in 7 declarations. The grammar gains camelCase key segments (with
-    a Go-name collision check), `true` as a flag value, and slash rules.
+  - **S1:** every route tried is expressible, and the rules catch the faults
+    they are for. The grammar gains camelCase key segments (with a Go-name
+    collision check), `true` as a flag value, and slash rules.
   - **S2:** the API uses oapi-codegen's strict `std-http` server, registered
     on the app's `ServeMux` through handlers' adapter, with the route in the
     context, the guard, then kin-openapi's validation, before binding. ogen
@@ -959,16 +954,15 @@ signatures), then the real `handlers vet` and `handlers gen`. Counts only.
 - **Decided for you:** the extension is copied without its git history;
   `Guard.Admit` memoizes `ac.Check` per permission (a bulk read in auth only
   if the benchmark asks for it); the `operationId` → key rule (brief §10).
-- **Next:** M1's spikes: S1 (zp census), S2 (the API server), S3 (editors
-  and agents), then the `routes/v1` schema and the freeze.
+- **Next:** M1's spikes: S1 (a census of routes), S2 (the API server), S3
+  (editors and agents), then the `routes/v1` schema and the freeze.
 - **Waiting on you:** nothing.
 
 ## 2026-11-18: the plan
 
 - **Landed:** [brief.md](brief.md) and [roadmap.md](roadmap.md), from a
-  planning session that read how zp generates its admin routes (comment
-  directives) and its API (a hand-written OpenAPI file). Not yet a git
-  repository.
+  planning session on generating admin routes from comment directives and an
+  API from a hand-written OpenAPI file. Not yet a git repository.
 - **Decided by you:** the name `handlers`; comment directives for admin
   routes, hardened; a spec-first API; permissions generated for routes
   through auth; the VS Code extension and agent tools in `dev/`.

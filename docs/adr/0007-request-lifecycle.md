@@ -35,10 +35,9 @@ epistemer decided on 2026-11-24 (neozp `docs/decisions.md`):
 - **H4.** A permission can carry its text after the key; without it, the
   rule of §13.2 stands.
 
-zp's admin handler and its flash helpers are the record of what an admin
-needs here: render a page with a status, redirect with and without htmx,
-answer 404 and 500 as pages, and flash success, warning and error messages
-across a redirect. Nothing of their code or names is copied.
+An admin needs all of this: render a page with a status, redirect with and
+without htmx, answer 404 and 500 as pages, and flash success, warning and
+error messages across a redirect.
 
 ## Decision
 

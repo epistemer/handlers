@@ -231,8 +231,8 @@ Every generated routes package exports:
 - API (`json`): `func Mount(mux *http.ServeMux, g handlers.<SessionGuard|KeyGuard>, spec *openapi3.T, register func(rt *openapi.Router), opts ...handlers.Option)`
 - Labels (`i18n`): `L10n<RouteName>`, `L10n<RouteName><Param>`, `L10n(path string) i18n.TKer`
 - Permissions (`auth/access`): `Perm<Key>` (`*access.Perm`, from
-  `access.Permission(key, text[, auth.Unverified])`); `pricingPlans.fees`
-  -> `PermPricingPlansFees`. No key constants are generated: a route's key
+  `access.Permission(key, text[, auth.Unverified])`); `priceLists.items`
+  -> `PermPriceListsItems`. No key constants are generated: a route's key
   is `adminroutes.Order(id).Route().Key`, a permission's
   `adminroutes.PermOrdersManage.Key()`.
 
@@ -652,7 +652,7 @@ link. ui's `ui/palette` does all of this for a command palette.
   `handlers.KeyGuard`. Mount it on its own mux with no `a.Load`, behind
   `keyguard.New(keys, perms, "X-API-Key")`: `keys` an `auth/apikey` store,
   `perms` a `keyguard.Permissions` whose `Check(ctx, owner, p)` answers from
-  the key owner's own record (a device's rights, a partner's grants), not
+  the key owner's own record (a script's rights, a supplier's grants), not
   from staff groups. Run `keyguardtest.Run` on that store. A permission
   route with no key is 401 (`keyguard.ErrNoKey`), a wrong or revoked key
   401, no scope or no right 403, ten wrong keys a minute from one client 429
