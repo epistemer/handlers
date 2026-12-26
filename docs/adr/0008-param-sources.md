@@ -9,10 +9,10 @@
 
 ## Context
 
-zp's global search reached a route with parameters only through an
-*entity*: `//h:entity <search route>` on a detail page. The search route's
-own handler turned the chosen id into the detail page's URL. handlers kept
-`entity` as a route-level key, which nothing reads at run time. Confab used
+Search reaches a route with parameters only through an *entity*:
+`//h:entity <search route>` on a detail page. The search route's own handler
+has to turn the chosen id into the detail page's URL. handlers has `entity`
+as a route-level key, which nothing reads at run time. Confab used
 it to name a list view (`//h:entity events`). `Table.Search` returns
 `Hit{Route, Text}`, with no link, so Confab marks only routes without
 parameters (F13).
@@ -22,7 +22,7 @@ epistemer decided on 2026-11-28 (neozp `docs/decisions.md`, ADR 0002):
 1. `//h:search` stays opt-in. Any GET page may be marked, with or without
    parameters, and a route with parameters opens a form for them.
 2. A parameter names its source, a suggestions route:
-   `//h:param <name> from <key>` (zp's `p[id]:entity`). The route-level
+   `//h:param <name> from <key>`. The route-level
    `//h:entity` is retired.
 3. A nested ui module, `ui/palette`, builds the form and the palette from
    handlers' facts. ui chooses the widgets.
