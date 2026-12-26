@@ -164,24 +164,24 @@ func TestKeys(t *testing.T) {
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	keys, kdb := newKeys(t, apikey.WithClock(func() time.Time { return now }))
 	store := &owners{held: map[auth.UserID]map[*access.Perm]bool{}}
-	store.set("agent-1", permOrdersManage, true)
+	store.set("script-1", permOrdersManage, true)
 
-	good, goodSecret, err := keys.CreateFor(ctx, "agent-1", "device", []*access.Perm{permOrdersManage})
+	good, goodSecret, err := keys.CreateFor(ctx, "script-1", "script", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, otherSecret, err := keys.CreateFor(ctx, "agent-1", "reader", []*access.Perm{permOrdersCancel})
+	_, otherSecret, err := keys.CreateFor(ctx, "script-1", "reader", []*access.Perm{permOrdersCancel})
 	if err != nil {
 		t.Fatal(err)
 	}
-	revoked, revokedSecret, err := keys.CreateFor(ctx, "agent-1", "old", []*access.Perm{permOrdersManage})
+	revoked, revokedSecret, err := keys.CreateFor(ctx, "script-1", "old", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := keys.Revoke(ctx, revoked.ID); err != nil {
 		t.Fatal(err)
 	}
-	_, nobodySecret, err := keys.CreateFor(ctx, "agent-2", "nothing", []*access.Perm{permOrdersManage})
+	_, nobodySecret, err := keys.CreateFor(ctx, "script-2", "nothing", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,10 +229,10 @@ func TestKeys(t *testing.T) {
 		if c, body := do("GET", "/orders", key(goodSecret)); c != 200 || body != "ok" {
 			t.Fatalf("= (%d, %s), want 200", c, body)
 		}
-		if seen != "agent-1" {
-			t.Errorf("the handler's key owner = %q, want agent-1", seen)
+		if seen != "script-1" {
+			t.Errorf("the handler's key owner = %q, want script-1", seen)
 		}
-		ks, err := keys.List(ctx, "agent-1")
+		ks, err := keys.List(ctx, "script-1")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -283,11 +283,11 @@ func TestKeys(t *testing.T) {
 	})
 	t.Run("the owner loses the permission", func(t *testing.T) {
 		clock = clock.Add(2 * time.Minute) // the earlier subtests' wrong keys are forgiven
-		store.set("agent-1", permOrdersManage, false)
+		store.set("script-1", permOrdersManage, false)
 		if c, e := do("GET", "/orders", key(goodSecret)); c != 403 || e != code(auth.ErrForbidden) {
 			t.Errorf("after the owner lost it = (%d, %s), want 403", c, e)
 		}
-		store.set("agent-1", permOrdersManage, true)
+		store.set("script-1", permOrdersManage, true)
 	})
 	t.Run("a store that can't answer is 503", func(t *testing.T) {
 		store.down = true
@@ -445,8 +445,8 @@ func TestGuardRefusesWhatMountPanicsOn(t *testing.T) {
 	ctx := context.Background()
 	keys, _ := newKeys(t)
 	store := &owners{held: map[auth.UserID]map[*access.Perm]bool{}}
-	store.set("agent-1", permOrdersManage, true)
-	_, secret, err := keys.CreateFor(ctx, "agent-1", "device", []*access.Perm{permOrdersManage})
+	store.set("script-1", permOrdersManage, true)
+	_, secret, err := keys.CreateFor(ctx, "script-1", "script", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,14 +495,14 @@ func TestGuardRefusesATypedNilOfAnotherPermType(t *testing.T) {
 	}
 }
 
-// Valid calls in flight from one address aren't wrong keys: a partner behind
+// Valid calls in flight from one address aren't wrong keys: a supplier behind
 // one address with more concurrent calls than the limit is not refused.
 // Review of A18: reserve counted the calls being looked at as wrong tries.
 func TestConcurrentValidKeysAreNotRefused(t *testing.T) {
 	keys, _ := newKeys(t)
 	store := &owners{held: map[auth.UserID]map[*access.Perm]bool{}}
 	store.set("u1", permOrdersManage, true)
-	_, secret, err := keys.CreateFor(context.Background(), "u1", "partner", []*access.Perm{permOrdersManage})
+	_, secret, err := keys.CreateFor(context.Background(), "u1", "supplier", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -537,7 +537,7 @@ func TestASessionAndAKeyTogetherAreRefused(t *testing.T) {
 	keys, _ := newKeys(t)
 	store := &owners{held: map[auth.UserID]map[*access.Perm]bool{}}
 	store.set("u1", permOrdersManage, true)
-	_, secret, err := keys.CreateFor(context.Background(), "u1", "partner", []*access.Perm{permOrdersManage})
+	_, secret, err := keys.CreateFor(context.Background(), "u1", "supplier", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,7 +605,7 @@ func TestAnotherGuardsKeyDoesNotAnswerAdmit(t *testing.T) {
 	keysB, _ := newKeys(t)
 	store := &owners{held: map[auth.UserID]map[*access.Perm]bool{}}
 	store.set("u1", permOrdersManage, true)
-	_, secret, err := keysA.CreateFor(context.Background(), "u1", "device", []*access.Perm{permOrdersManage})
+	_, secret, err := keysA.CreateFor(context.Background(), "u1", "script", []*access.Perm{permOrdersManage})
 	if err != nil {
 		t.Fatal(err)
 	}

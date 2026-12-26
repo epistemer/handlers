@@ -17,7 +17,7 @@ func TestReadable(t *testing.T) {
 	}{
 		{"categories.profile", "Categories Profile"},
 		{"orderID", "Order ID"},
-		{"zp_user_role", "Zp User Role"},
+		{"shop_user_role", "Shop User Role"},
 		{"getHTTPResponse", "Get HTTP Response"},
 		{"", ""},
 	}

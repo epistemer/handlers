@@ -37,7 +37,7 @@ type Store struct {
 	// Nobody is a key owner who holds nothing.
 	Nobody auth.UserID
 	// Revoke, if set, takes Held away from Owner in the store's own way
-	// (revoking a device, ending a partner's grant). After it, the same
+	// (revoking a script, ending a supplier's grant). After it, the same
 	// Permissions value must refuse: a store that caches answers fails. It
 	// runs last.
 	Revoke func() error
