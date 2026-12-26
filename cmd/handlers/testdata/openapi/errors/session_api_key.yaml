@@ -1,0 +1,18 @@
+openapi: 3.0.3
+info: {title: Test, version: 1.0.0}
+paths:
+  /me:
+    get:
+      operationId: getMe
+      security: [{apiKeyAuth: []}]
+      x-auth: session
+      responses: {"200": {description: ok}}
+components:
+  securitySchemes:
+    apiKeyAuth: {type: apiKey, in: header, name: X-API-Key}
+  schemas:
+    Error:
+      type: object
+      properties:
+        code: {type: string}
+        message: {type: string}

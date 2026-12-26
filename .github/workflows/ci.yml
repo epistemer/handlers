@@ -33,6 +33,10 @@ jobs:
           go-version: ${{ matrix.go }}
           cache: true
 
+      # setup-go sets GOTOOLCHAIN=local, so a module that needs a newer Go than
+      # the job's fails. examples/shop alone may fetch one: it needs Go 1.27, as
+      # ui does. The steps below say so for that module and no other.
+
       - name: Check formatting (gofmt)
         run: |
           unformatted=$(gofmt -l .)
@@ -44,34 +48,34 @@ jobs:
 
       - name: Build
         run: |
-          for m in . cmd cmd/testdata/genxapp testdata/app authguard openapi examples/shop; do
-            (cd "$m" && go build ./...)
+          for m in . cmd cmd/testdata/genxapp testdata/app authguard keyguard openapi examples/shop; do
+            ([ "$m" != examples/shop ] || export GOTOOLCHAIN=auto; cd "$m" && go build ./...)
           done
 
       - name: Run go vet
         run: |
-          for m in . cmd cmd/testdata/genxapp testdata/app authguard openapi examples/shop; do
-            (cd "$m" && go vet ./...)
+          for m in . cmd cmd/testdata/genxapp testdata/app authguard keyguard openapi examples/shop; do
+            ([ "$m" != examples/shop ] || export GOTOOLCHAIN=auto; cd "$m" && go vet ./...)
           done
 
       - name: Run staticcheck
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
         run: |
-          for m in . cmd cmd/testdata/genxapp testdata/app authguard openapi examples/shop; do
-            (cd "$m" && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
+          for m in . cmd cmd/testdata/genxapp testdata/app authguard keyguard openapi examples/shop; do
+            ([ "$m" != examples/shop ] || export GOTOOLCHAIN=auto; cd "$m" && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
           done
 
       - name: Check go.mod is tidy
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.26.x'
         run: |
-          for m in . cmd cmd/testdata/genxapp testdata/app authguard openapi examples/shop; do
-            (cd "$m" && go mod tidy -diff)
+          for m in . cmd cmd/testdata/genxapp testdata/app authguard keyguard openapi examples/shop; do
+            ([ "$m" != examples/shop ] || export GOTOOLCHAIN=auto; cd "$m" && go mod tidy -diff)
           done
 
       - name: Run tests
         run: |
-          for m in . cmd cmd/testdata/genxapp testdata/app authguard openapi examples/shop; do
-            (cd "$m" && go test -race ./...)
+          for m in . cmd cmd/testdata/genxapp testdata/app authguard keyguard openapi examples/shop; do
+            ([ "$m" != examples/shop ] || export GOTOOLCHAIN=auto; cd "$m" && go test -race ./...)
           done
 
   vscode:
@@ -170,3 +174,58 @@ jobs:
 
       - name: Run quickstart
         run: sh scripts/quickstart.sh
+
+  skills:
+    name: Skills
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: false
+
+      - name: Check out neozp's tools at the vendored commit
+        run: |
+          # The commit the neozp skill and rules were vendored from: a new
+          # neozp commit changes nothing here until this repository re-vendors.
+          commit=$(awk '$1 == "neozp" { gsub(/[()]/, "", $3); print $3 }' .claude/skills/VENDORED)
+          if ! grep -qE '^[0-9a-f]{40}$' <<<"$commit"; then
+            echo "::error::.claude/skills/VENDORED gives no full commit for neozp; re-vendor with neozp's tools/skills/sync"
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/neozp"
+          git init -q "$RUNNER_TEMP/neozp"
+          git -C "$RUNNER_TEMP/neozp" fetch -q --depth 1 https://github.com/epistemer/neozp "$commit"
+          git -C "$RUNNER_TEMP/neozp" checkout -q FETCH_HEAD
+          main=$(git ls-remote https://github.com/epistemer/neozp refs/heads/main | cut -f1) || main="" # only for the notice
+          if [ -n "$main" ] && [ "$main" != "$commit" ]; then
+            echo "::notice::neozp's rules and skill here are from $commit and neozp main is at $main; re-vendor with neozp's tools/skills/sync if they changed"
+          fi
+
+      - name: Agent files and skills (neozp tools/agents/check)
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          args=()
+          if [ "$EVENT" = pull_request ]; then
+            args+=(-base "origin/$BASE_REF")
+          elif [ "$REF_TYPE" = tag ]; then
+            args+=(-release "$REF_NAME")
+          fi
+          "$RUNNER_TEMP/neozp/tools/agents/check" "${args[@]}" .
+
+      - name: The dev plugin's copy of the skill
+        run: |
+          if ! cmp -s .claude/skills/handlers/SKILL.md dev/claude-plugin/skills/handlers/SKILL.md; then
+            echo "::error file=dev/claude-plugin/skills/handlers/SKILL.md::differs from .claude/skills/handlers/SKILL.md: copy it over"
+            exit 1
+          fi

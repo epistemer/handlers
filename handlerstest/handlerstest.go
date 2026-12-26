@@ -14,16 +14,27 @@ import (
 )
 
 // Guard is a fake: a session when Session is true, and the permissions in
-// Granted. Prepare accepts every route; Check refuses with ErrNoSession or
+// Granted, by the permission values themselves (A15). Prepare accepts every route; Check refuses with ErrNoSession or
 // ErrForbidden, and (A11) with ErrStale on a route with a Within window when
 // the last proof is older than it.
 type Guard struct {
 	Session bool
-	Granted map[string]bool
+	Granted map[handlers.Perm]bool
 	// ProofAge is how long ago the session's last proof was made (A11). A
 	// route whose Within is shorter than it is refused with ErrStale.
 	ProofAge time.Duration
 }
+
+// perm is the permission Perm returns.
+type perm struct{ key string }
+
+func (p *perm) Key() string { return p.key }
+
+// Perm returns a new permission with this key, for route tables a test
+// writes by hand (A15); a generated table carries the app's *access.Perm.
+// Each call returns a distinct value, so declare it once and use the
+// variable in both the table and Granted.
+func Perm(key string) handlers.Perm { return &perm{key: key} }
 
 var (
 	// ErrNoSession is returned when a non-public route is accessed without a session.
@@ -91,6 +102,23 @@ func (g Guard) Admit(*http.Request) (func(handlers.Route) bool, error) {
 		return snap.Check(nil, rt) == nil
 	}, nil
 }
+
+// SessionGuard makes any guard, the fake Guard (or a *Guard a test changes
+// as it goes) included, a handlers.SessionGuard (A18), for a routes package
+// generated from an OpenAPI document whose operations list a bearer scheme.
+type SessionGuard struct{ handlers.Guard }
+
+// Callers implements handlers.SessionGuard.
+func (SessionGuard) Callers() handlers.Sessions { return handlers.Sessions{} }
+
+// KeyGuard makes any guard a handlers.KeyGuard (A18), for a routes package
+// generated from an OpenAPI document whose operations list an API key. With
+// the fake Guard, its Session field stands for a valid key: the fake admits
+// what Guard admits.
+type KeyGuard struct{ handlers.Guard }
+
+// Callers implements handlers.KeyGuard.
+func (KeyGuard) Callers() handlers.Keys { return handlers.Keys{} }
 
 // AssertPublic fails t unless the public routes of routes are exactly keys.
 func AssertPublic(t testing.TB, routes []handlers.Route, keys ...string) {

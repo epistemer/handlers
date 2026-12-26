@@ -128,8 +128,8 @@
                 "table_alias": "",
                 "type": {
                   "catalog": "",
-                  "schema": "",
-                  "name": "text"
+                  "schema": "pg_catalog",
+                  "name": "numeric"
                 },
                 "is_sqlc_slice": false,
                 "embed_table": null,
@@ -166,6 +166,32 @@
                   "catalog": "",
                   "schema": "pg_catalog",
                   "name": "int8"
+                },
+                "is_sqlc_slice": false,
+                "embed_table": null,
+                "original_name": "",
+                "unsigned": false,
+                "array_dims": 0
+              },
+              {
+                "name": "number",
+                "not_null": true,
+                "is_array": false,
+                "comment": "Number",
+                "length": -1,
+                "is_named_param": false,
+                "is_func_call": false,
+                "scope": "",
+                "table": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "shop_order"
+                },
+                "table_alias": "",
+                "type": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "text"
                 },
                 "is_sqlc_slice": false,
                 "embed_table": null,
@@ -216,8 +242,8 @@
                 "table_alias": "",
                 "type": {
                   "catalog": "",
-                  "schema": "",
-                  "name": "text"
+                  "schema": "pg_catalog",
+                  "name": "numeric"
                 },
                 "is_sqlc_slice": false,
                 "embed_table": null,
@@ -227,6 +253,234 @@
               }
             ],
             "comment": "Order"
+          },
+          {
+            "rel": {
+              "catalog": "",
+              "schema": "",
+              "name": "shop_product_view"
+            },
+            "columns": [
+              {
+                "name": "id",
+                "not_null": true,
+                "is_array": false,
+                "comment": "ID",
+                "length": -1,
+                "is_named_param": false,
+                "is_func_call": false,
+                "scope": "",
+                "table": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "shop_product_view"
+                },
+                "table_alias": "",
+                "type": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "pg_catalog.int8"
+                },
+                "is_sqlc_slice": false,
+                "embed_table": null,
+                "original_name": "",
+                "unsigned": false,
+                "array_dims": 0
+              },
+              {
+                "name": "sku",
+                "not_null": true,
+                "is_array": false,
+                "comment": "SKU",
+                "length": -1,
+                "is_named_param": false,
+                "is_func_call": false,
+                "scope": "",
+                "table": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "shop_product_view"
+                },
+                "table_alias": "",
+                "type": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "text"
+                },
+                "is_sqlc_slice": false,
+                "embed_table": null,
+                "original_name": "",
+                "unsigned": false,
+                "array_dims": 0
+              },
+              {
+                "name": "name",
+                "not_null": true,
+                "is_array": false,
+                "comment": "",
+                "length": -1,
+                "is_named_param": false,
+                "is_func_call": false,
+                "scope": "",
+                "table": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "shop_product_view"
+                },
+                "table_alias": "",
+                "type": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "text"
+                },
+                "is_sqlc_slice": false,
+                "embed_table": null,
+                "original_name": "",
+                "unsigned": false,
+                "array_dims": 0
+              },
+              {
+                "name": "price",
+                "not_null": true,
+                "is_array": false,
+                "comment": "",
+                "length": -1,
+                "is_named_param": false,
+                "is_func_call": false,
+                "scope": "",
+                "table": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "shop_product_view"
+                },
+                "table_alias": "",
+                "type": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "pg_catalog.numeric"
+                },
+                "is_sqlc_slice": false,
+                "embed_table": null,
+                "original_name": "",
+                "unsigned": false,
+                "array_dims": 0
+              }
+            ],
+            "comment": ""
+          },
+          {
+            "rel": {
+              "catalog": "",
+              "schema": "",
+              "name": "shop_order_view"
+            },
+            "columns": [
+              {
+                "name": "id",
+                "not_null": true,
+                "is_array": false,
+                "comment": "ID",
+                "length": -1,
+                "is_named_param": false,
+                "is_func_call": false,
+                "scope": "",
+                "table": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "shop_order_view"
+                },
+                "table_alias": "",
+                "type": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "pg_catalog.int8"
+                },
+                "is_sqlc_slice": false,
+                "embed_table": null,
+                "original_name": "",
+                "unsigned": false,
+                "array_dims": 0
+              },
+              {
+                "name": "number",
+                "not_null": true,
+                "is_array": false,
+                "comment": "",
+                "length": -1,
+                "is_named_param": false,
+                "is_func_call": false,
+                "scope": "",
+                "table": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "shop_order_view"
+                },
+                "table_alias": "",
+                "type": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "text"
+                },
+                "is_sqlc_slice": false,
+                "embed_table": null,
+                "original_name": "",
+                "unsigned": false,
+                "array_dims": 0
+              },
+              {
+                "name": "status",
+                "not_null": true,
+                "is_array": false,
+                "comment": "",
+                "length": -1,
+                "is_named_param": false,
+                "is_func_call": false,
+                "scope": "",
+                "table": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "shop_order_view"
+                },
+                "table_alias": "",
+                "type": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "order_status"
+                },
+                "is_sqlc_slice": false,
+                "embed_table": null,
+                "original_name": "",
+                "unsigned": false,
+                "array_dims": 0
+              },
+              {
+                "name": "total",
+                "not_null": true,
+                "is_array": false,
+                "comment": "",
+                "length": -1,
+                "is_named_param": false,
+                "is_func_call": false,
+                "scope": "",
+                "table": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "shop_order_view"
+                },
+                "table_alias": "",
+                "type": {
+                  "catalog": "",
+                  "schema": "",
+                  "name": "pg_catalog.numeric"
+                },
+                "is_sqlc_slice": false,
+                "embed_table": null,
+                "original_name": "",
+                "unsigned": false,
+                "array_dims": 0
+              }
+            ],
+            "comment": ""
           }
         ],
         "enums": [
@@ -65187,8 +65441,8 @@
           "table_alias": "",
           "type": {
             "catalog": "",
-            "schema": "",
-            "name": "text"
+            "schema": "pg_catalog",
+            "name": "numeric"
           },
           "is_sqlc_slice": false,
           "embed_table": null,
@@ -65302,8 +65556,8 @@
           "table_alias": "",
           "type": {
             "catalog": "",
-            "schema": "",
-            "name": "text"
+            "schema": "pg_catalog",
+            "name": "numeric"
           },
           "is_sqlc_slice": false,
           "embed_table": null,
@@ -65348,7 +65602,7 @@
       "insert_into_table": null
     },
     {
-      "text": "SELECT id, status, total FROM shop_order ORDER BY id",
+      "text": "SELECT id, number, status, total FROM shop_order ORDER BY id",
       "name": "ListOrders",
       "cmd": ":many",
       "columns": [
@@ -65379,6 +65633,32 @@
           "array_dims": 0
         },
         {
+          "name": "number",
+          "not_null": true,
+          "is_array": false,
+          "comment": "",
+          "length": -1,
+          "is_named_param": false,
+          "is_func_call": false,
+          "scope": "",
+          "table": {
+            "catalog": "",
+            "schema": "",
+            "name": "shop_order"
+          },
+          "table_alias": "",
+          "type": {
+            "catalog": "",
+            "schema": "",
+            "name": "text"
+          },
+          "is_sqlc_slice": false,
+          "embed_table": null,
+          "original_name": "number",
+          "unsigned": false,
+          "array_dims": 0
+        },
+        {
           "name": "status",
           "not_null": true,
           "is_array": false,
@@ -65421,8 +65701,8 @@
           "table_alias": "",
           "type": {
             "catalog": "",
-            "schema": "",
-            "name": "text"
+            "schema": "pg_catalog",
+            "name": "numeric"
           },
           "is_sqlc_slice": false,
           "embed_table": null,
@@ -65437,7 +65717,7 @@
       "insert_into_table": null
     },
     {
-      "text": "SELECT id, status, total FROM shop_order WHERE id = $1",
+      "text": "SELECT id, number, status, total FROM shop_order WHERE id = $1",
       "name": "GetOrder",
       "cmd": ":one",
       "columns": [
@@ -65468,6 +65748,32 @@
           "array_dims": 0
         },
         {
+          "name": "number",
+          "not_null": true,
+          "is_array": false,
+          "comment": "",
+          "length": -1,
+          "is_named_param": false,
+          "is_func_call": false,
+          "scope": "",
+          "table": {
+            "catalog": "",
+            "schema": "",
+            "name": "shop_order"
+          },
+          "table_alias": "",
+          "type": {
+            "catalog": "",
+            "schema": "",
+            "name": "text"
+          },
+          "is_sqlc_slice": false,
+          "embed_table": null,
+          "original_name": "number",
+          "unsigned": false,
+          "array_dims": 0
+        },
+        {
           "name": "status",
           "not_null": true,
           "is_array": false,
@@ -65510,8 +65816,8 @@
           "table_alias": "",
           "type": {
             "catalog": "",
-            "schema": "",
-            "name": "text"
+            "schema": "pg_catalog",
+            "name": "numeric"
           },
           "is_sqlc_slice": false,
           "embed_table": null,

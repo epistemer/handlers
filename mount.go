@@ -106,6 +106,11 @@ func (m *Mount) handle(i int, handlerNil bool, build func(ew ErrorWriter) http.H
 		// is a mistake to stop at registration, not a requirement to drop.
 		panic(fmt.Sprintf("handlers: route %s: invalid Within %v", rt.Key, rt.Within))
 	}
+	if (rt.Auth == Permission) != (rt.Permission != nil) {
+		// A15: a Permission route carries its permission, and no other route
+		// carries one.
+		panic(fmt.Sprintf("handlers: route %s: auth %v with permission %v", rt.Key, rt.Auth, rt.Permission))
+	}
 	switch rt.Auth {
 	case Public:
 	case Session, Permission:

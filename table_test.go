@@ -156,13 +156,13 @@ func (s stubErrGuard) Admit(*http.Request) (func(handlers.Route) bool, error) {
 func setupTestTranslator(t testing.TB) *i18n.Translator {
 	t.Helper()
 	tr := i18ntest.New(t, i18n.Locale{Code: "en", NativeName: "English"})
-	if err := tr.CreateLocale(i18n.Locale{Code: "fr", NativeName: "Français"}); err != nil {
+	if err := tr.CreateLocale(i18n.Locale{Code: "fr", NativeName: "Fran\u00e7ais"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Set("fr", "route.tbltest.home", "Bienvenue à la maison"); err != nil {
+	if err := tr.Set("fr", "route.tbltest.home", "Bienvenue \u00e0 la maison"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Set("fr", "route.tbltest.settings", "Paramètres utilisateur"); err != nil {
+	if err := tr.Set("fr", "route.tbltest.settings", "Param\u00e8tres utilisateur"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.Set("fr", "route.tbltest.billing", "Facturation"); err != nil {
@@ -188,8 +188,8 @@ func TestSearch(t *testing.T) {
 
 	rHome := handlers.Route{Key: "tbltest.home", Auth: handlers.Public, Searchable: true}
 	rSettings := handlers.Route{Key: "tbltest.settings", Auth: handlers.Session, Searchable: true}
-	rBilling := handlers.Route{Key: "tbltest.billing", Auth: handlers.Permission, Permission: "perm.billing", Searchable: true}
-	rOrders := handlers.Route{Key: "tbltest.orders", Auth: handlers.Permission, Permission: "perm.orders", Searchable: true}
+	rBilling := handlers.Route{Key: "tbltest.billing", Auth: handlers.Permission, Permission: permOf("perm.billing"), Searchable: true}
+	rOrders := handlers.Route{Key: "tbltest.orders", Auth: handlers.Permission, Permission: permOf("perm.orders"), Searchable: true}
 	rHidden := handlers.Route{Key: "tbltest.hidden", Auth: handlers.Public, Searchable: false}
 	rSearchable := handlers.Route{Key: "tbltest.searchable", Auth: handlers.Public, Searchable: true}
 	rAccount := handlers.Route{Key: "tbltest.account", Auth: handlers.Public, Searchable: true}
@@ -213,8 +213,8 @@ func TestSearch(t *testing.T) {
 		if hits[0].Route.Key != "tbltest.home" {
 			t.Errorf("hit route key = %q, want tbltest.home", hits[0].Route.Key)
 		}
-		if hits[0].Text != "Bienvenue à la maison" {
-			t.Errorf("hit text = %q, want 'Bienvenue à la maison'", hits[0].Text)
+		if hits[0].Text != "Bienvenue \u00e0 la maison" {
+			t.Errorf("hit text = %q, want 'Bienvenue \u00e0 la maison'", hits[0].Text)
 		}
 
 		// Matching the source text ("Welcome Home") while in "fr"
@@ -228,14 +228,14 @@ func TestSearch(t *testing.T) {
 		if hits[0].Route.Key != "tbltest.home" {
 			t.Errorf("hit route key = %q, want tbltest.home", hits[0].Route.Key)
 		}
-		if hits[0].Text != "Bienvenue à la maison" {
-			t.Errorf("hit text = %q, want 'Bienvenue à la maison'", hits[0].Text)
+		if hits[0].Text != "Bienvenue \u00e0 la maison" {
+			t.Errorf("hit text = %q, want 'Bienvenue \u00e0 la maison'", hits[0].Text)
 		}
 	})
 
 	t.Run("ignores case", func(t *testing.T) {
 		reqFR := httptest.NewRequest("GET", "/", nil).WithContext(i18ntest.Context(t, tr, "fr"))
-		for _, term := range []string{"BIENVENUE", "bIeNvEnUe", "WELCOME", "wElCoMe", "PARAMÈTRES", "paramètres"} {
+		for _, term := range []string{"BIENVENUE", "bIeNvEnUe", "WELCOME", "wElCoMe", "PARAM\u00c8TRES", "param\u00e8tres"} {
 			hits, err := tbl.Search(reqFR, handlerstest.Guard{Session: true}, tr, handlers.Query{Text: term})
 			if err != nil {
 				t.Fatalf("Search(%q) failed: %v", term, err)
@@ -336,7 +336,7 @@ func TestSearch(t *testing.T) {
 		// Session with grant for perm.billing
 		gBilling := handlerstest.Guard{
 			Session: true,
-			Granted: map[string]bool{"perm.billing": true},
+			Granted: map[handlers.Perm]bool{permOf("perm.billing"): true},
 		}
 		hits, err = tbl.Search(reqEN, gBilling, tr, handlers.Query{})
 		if err != nil {
@@ -423,9 +423,9 @@ func TestSearch(t *testing.T) {
 func BenchmarkSearch(b *testing.B) {
 	// 300 routes: 100 public, 100 session, 100 permission with 10 permissions
 	allRoutes := make([]handlers.Route, 0, 300)
-	granted := make(map[string]bool, 10)
+	granted := make(map[handlers.Perm]bool, 10)
 	for i := 0; i < 10; i++ {
-		granted[fmt.Sprintf("bench.perm.%d", i)] = true
+		granted[permOf(fmt.Sprintf("bench.perm.%d", i))] = true
 	}
 
 	for i := 0; i < 100; i++ {
@@ -446,7 +446,7 @@ func BenchmarkSearch(b *testing.B) {
 		allRoutes = append(allRoutes, handlers.Route{
 			Key:        fmt.Sprintf("tblbench.perm.%03d", i),
 			Auth:       handlers.Permission,
-			Permission: fmt.Sprintf("bench.perm.%d", i%10),
+			Permission: permOf(fmt.Sprintf("bench.perm.%d", i%10)),
 			Searchable: true,
 		})
 	}

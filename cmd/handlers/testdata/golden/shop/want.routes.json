@@ -4,7 +4,8 @@
   "source": "shop",
   "package": {
     "name": "shoproutes",
-    "dir": "shoproutes"
+    "dir": "shoproutes",
+    "path": "golden/shoproutes"
   },
   "surface": "html",
   "prefix": "/admin",

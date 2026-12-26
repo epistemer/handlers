@@ -1,0 +1,161 @@
+package authguard_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/epistemer/auth"
+	"github.com/epistemer/auth/access"
+	"github.com/epistemer/handlers"
+	"github.com/epistemer/handlers/authguard"
+	"github.com/epistemer/i18n"
+)
+
+// held is a permission store that isn't auth/access's, as auth/accesspg's
+// Pooled isn't: who holds what, by user ID.
+type held map[auth.UserID]map[*access.Perm]bool
+
+func (h held) Check(_ context.Context, id auth.UserID, p *access.Perm) error {
+	if h[id][p] {
+		return nil
+	}
+	return auth.ErrForbidden
+}
+
+type heldReq struct {
+	h held
+	p *access.Perm
+}
+
+func (r heldReq) Check(ctx context.Context, s *auth.Session) error {
+	if s == nil {
+		return auth.ErrNoSession
+	}
+	if !s.Verified {
+		return auth.ErrNotVerified
+	}
+	return r.h.Check(ctx, s.User, r.p)
+}
+
+func (h held) Can(p *access.Perm) auth.Requirement { return heldReq{h, p} }
+
+// A14: the guard asks any Permissions for a session. (A18) An API key is
+// ignored: a key's request is judged by its session alone, so a key with
+// no session is refused as no session, and a key never reaches the store.
+func TestAnotherPermissionStore(t *testing.T) {
+	env := newTestEnv(t)
+	store := held{"u1": {permOrdersManage: true}}
+
+	lbl := i18n.Key("test.store", "Route")
+	routes := []handlers.Route{
+		{Key: "orders", Method: "GET", Prefix: "/api", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersManage, Label: lbl},
+	}
+	var g handlers.SessionGuard = authguard.New(env.kit.Auth, store)
+	mux := http.NewServeMux()
+	m := handlers.NewMount(mux, routes, g, handlers.WithErrors(handlers.WriteJSON))
+	m.Handle(0, func(w http.ResponseWriter, r *http.Request) error {
+		_, _ = io.WriteString(w, "ok")
+		return nil
+	})
+	m.Done()
+	handler := env.kit.Auth.Load(auth.Cookie())(mux)
+
+	do := func(key string, c *http.Cookie) int {
+		req := httptest.NewRequest("GET", "https://shop.example/api/orders", nil)
+		if key != "" {
+			req.Header.Set("X-API-Key", key)
+		}
+		if c != nil {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := do("", env.signIn("sara", true)); code != http.StatusOK {
+		t.Errorf("a verified session of a holder: %d", code)
+	}
+	if code := do("", env.signIn("omar", true)); code != http.StatusForbidden {
+		t.Errorf("a verified session of someone else: %d", code)
+	}
+	if code := do("ak_anything", nil); code != http.StatusUnauthorized {
+		t.Errorf("an API key with no session: %d, want 401 (no session)", code)
+	}
+	if code := do("ak_anything", env.signIn("omar", true)); code != http.StatusForbidden {
+		t.Errorf("an API key beside someone else's session: %d, want 403, judged by the session", code)
+	}
+}
+
+// ptrStore is a permission store a pointer stands for, as accesspg's is.
+type ptrStore struct{ held }
+
+func TestNewPanicsOnATypedNilAccess(t *testing.T) {
+	env := newTestEnv(t)
+	var ac *access.Access
+	assertPanics(t, "typed nil access", func() { authguard.New(env.kit.Auth, ac) })
+	var ps *ptrStore
+	assertPanics(t, "typed nil of another store", func() { authguard.New(env.kit.Auth, ps) })
+	var m held
+	assertPanics(t, "nil map store", func() { authguard.New(env.kit.Auth, m) })
+}
+
+// nilKey is a handlers.Perm whose Key dereferences its receiver.
+type nilKey struct{ key string }
+
+func (n *nilKey) Key() string { return n.key }
+
+// A route that Mount would stop at (a permission on a session or public
+// route, or none on a permission route) is refused by the guard too: Admit
+// is reached by Table.Search without Mount. Review of A15.
+func TestGuardRefusesWhatMountPanicsOn(t *testing.T) {
+	env := newTestEnv(t)
+	g := authguard.New(env.kit.Auth, held{"u1": {permOrdersManage: true}})
+	lbl := i18n.Key("test.mismatch", "Route")
+	bad := []handlers.Route{
+		{Key: "a", Method: "GET", Prefix: "/x", Pattern: "/a", Surface: handlers.HTML, Auth: handlers.Session, Permission: permOrdersManage, Label: lbl},
+		{Key: "b", Method: "GET", Prefix: "/x", Pattern: "/b", Surface: handlers.HTML, Auth: handlers.Public, Permission: permOrdersManage, Label: lbl},
+		{Key: "c", Method: "GET", Prefix: "/x", Pattern: "/c", Surface: handlers.HTML, Auth: handlers.Permission, Label: lbl},
+	}
+	req := httptest.NewRequest("GET", "https://shop.example/x/a", nil)
+	req.AddCookie(env.signIn("sara", true))
+	// Inside Load, so the request carries the session: without one, Check
+	// refuses these routes for that alone.
+	ran := false
+	handler := env.kit.Auth.Load(auth.Cookie())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ran = true
+		admitted, err := g.Admit(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, rt := range bad {
+			if err := g.Prepare(rt); err == nil {
+				t.Errorf("Prepare took route %s", rt.Key)
+			}
+			if rt.Auth != handlers.Public {
+				if err := g.Check(r, rt); err == nil {
+					t.Errorf("Check admitted route %s", rt.Key)
+				}
+			}
+			if admitted(rt) {
+				t.Errorf("Admit admitted route %s", rt.Key)
+			}
+		}
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+	if !ran {
+		t.Fatal("the handler didn't run")
+	}
+}
+
+// A typed nil of another Perm type is refused, not dereferenced.
+func TestGuardRefusesATypedNilOfAnotherPermType(t *testing.T) {
+	env := newTestEnv(t)
+	g := authguard.New(env.kit.Auth, held{})
+	rt := handlers.Route{Key: "n", Method: "GET", Prefix: "/x", Pattern: "/n", Surface: handlers.HTML, Auth: handlers.Permission, Permission: (*nilKey)(nil), Label: i18n.Key("test.nilkey", "Route")}
+	if err := g.Prepare(rt); err == nil {
+		t.Fatal("Prepare took a typed nil permission")
+	}
+}

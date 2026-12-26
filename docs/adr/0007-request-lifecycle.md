@@ -35,10 +35,9 @@ epistemer decided on 2026-11-24 (neozp `docs/decisions.md`):
 - **H4.** A permission can carry its text after the key; without it, the
   rule of §13.2 stands.
 
-zp's admin handler and its flash helpers are the record of what an admin
-needs here: render a page with a status, redirect with and without htmx,
-answer 404 and 500 as pages, and flash success, warning and error messages
-across a redirect. Nothing of their code or names is copied.
+An admin needs all of this: render a page with a status, redirect with and
+without htmx, answer 404 and 500 as pages, and flash success, warning and
+error messages across a redirect.
 
 ## Decision
 
@@ -304,6 +303,13 @@ Recovery's log line will carry the request id when there is one. Nothing
 here needs to change for them.
 
 ### 6. A permission taken from another routes package (N9, N10)
+
+> **Superseded in v0.9.0** by [ADR 0010](0010-typed-route-permissions.md)
+> (A15): a route imports a permission declared elsewhere by its Go
+> variable, `//h:perm <Name> from <package>`
+> (`//h:perm PermTalksReview from apiroutes`). The `<key> from <package>`
+> form below is retired, and `routes/v1` permissions no longer carry
+> `from` or `alias`. This section stays as the record of v0.4.0.
 
 Today `//h:perm <key>` declares the permission in the route's package, and a
 key in two routes files stops the `permissions` generator. A route now

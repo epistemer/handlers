@@ -2,7 +2,7 @@
 
 > **History.** [ADR 0001](adr/0001-routes-domain.md), ADRs 0002–0004 and [interface.md](interface.md) replace this brief. The spikes and reviews changed several things after it was written, so where they differ, they are right. Kept as the record of what was known before the work began.
 
-> Written on 2026-11-18 in a planning session with epistemer, for the Claude Code session that starts `github.com/epistemer/handlers`. Decisions marked **epistemer** were made that day. Decisions marked **(Claude)** were settled while writing this brief and can be overturned before the interface is locked. zp appears only as counts and shapes, so this file can be committed as `docs/brief.md`.
+> Written on 2026-11-18 in a planning session with epistemer, for the Claude Code session that starts `github.com/epistemer/handlers`. Decisions marked **epistemer** were made that day. Decisions marked **(Claude)** were settled while writing this brief and can be overturned before the interface is locked. It is committed as `docs/brief.md`.
 
 ## 0. How to use this brief
 
@@ -13,33 +13,33 @@ This is neozp's seventh package, after cfgx, i18n, genx, models, errors and auth
 3. Write the design records from this brief: ADR 0001 from §§1–3, `docs/interface.md` from §§4–11 for epistemer to lock after the spikes, and keep [roadmap.md](roadmap.md) current.
 4. Run the spikes of M1 before the interface is locked. Each can change a decision (§13).
 5. Ownership is epistemer's to grant when the work starts; the terms would be models' `docs/ownership.md`. Every working session adds an entry to `docs/status.md`.
-6. zp is private and read-only. Keep its names out of this repository: the examples use a toy shop like the siblings' fixtures. Counts and shapes are fine.
+6. This repository is public: the examples and tests use a toy shop like the siblings' fixtures, never a private app's names or details.
 
-## 1. What zp's routing taught
+## 1. What an app's routing needs
 
-zp has two route pipelines that share nothing but the server.
+An app has two kinds of routes, and they easily end up in two pipelines that share nothing but the server.
 
-**Admin pages** are declared by comment directives above handler methods: `//h:key`, `//h:method`, `//h:path`, `//h:desc`, `//h:auth`, `//h:view`, `//h:search`, `//h:entity`, and `//p[<param>]:label` for a parameter. A generator parses the package's AST and writes three files: an interface with one method per route plus a function that registers them, a typed URL builder per route, and an i18n key per route (`route.<key>`) and per labelled parameter (`route_param.<key>.<param>`). The route's details travel as protobuf bytes in the key's i18n meta, and the command palette decodes them from the translation store. About 217 routes use the pattern, and templates build every URL through the builders, never from strings. Writing routes this way works well; the people who use it want to keep it.
+**Admin pages** can be declared by comment directives above handler methods: `//h:key`, `//h:method`, `//h:path`, `//h:desc`, `//h:auth`, `//h:view`, `//h:search`, `//h:entity`, and `//p[<param>]:label` for a parameter. A generator can parse the package's AST and write an interface with one method per route plus a function that registers them, a typed URL builder per route, and an i18n key per route (`route.<key>`) and per labelled parameter (`route_param.<key>.<param>`). Templates then build every URL through the builders, never from strings. Writing routes this way works well: the route is declared next to the code it describes.
 
-**The JSON API** is spec-first: a hand-written OpenAPI 3.0 file of about 2,700 lines and 34 operations, from which a third-party generator writes a typed server. Text-substitution passes over the generated code strip the version prefix and patch the JSON encoder.
+**The JSON API** is spec-first: a hand-written OpenAPI file, from which a third-party generator writes a typed server.
 
 The failure shapes this design has to make impossible:
 
 | Failure shape | What this package does about it |
 |---|---|
-| A duplicate key and path registered twice; the router kept one in silence | Duplicate keys and duplicate method+pattern pairs are errors (§5.3) |
-| Parameter directives that gofmt rewrote (`//p[x]:` became `// p[x]:`), so the parser skipped them for good | Every directive is gofmt-safe, and a near-miss is an error with a fix hint (§5.1, §5.3) |
-| Directives whose values were ignored: any value of the view flag meant true, a non-boolean search flag was dropped, two auth levels and one directive had no effect | Every value is checked; a directive that does nothing doesn't exist (§5.2) |
-| Descriptions pasted into generated Go without escaping, so a quote broke the build | Every literal reaches the template already encoded (§6) |
-| A path parameter that didn't parse answered 500 | A bad parameter is `errors.Invalid` (400) (§7) |
-| Permissions stored per route and never enforced: the check had no callers, and the route's name reached the request after the auth middleware ran | The route is in the context before the guard runs, guards come from the route table, and registration fails closed (§7, §8) |
-| The command palette listed every route to every signed-in user | Search filters results through the same guard (§9) |
+| A duplicate key and path registered twice, of which a router keeps one in silence | Duplicate keys and duplicate method+pattern pairs are errors (§5.3) |
+| A parameter directive that gofmt rewrites (`//p[x]:` becomes `// p[x]:`), so a parser skips it | Every directive is gofmt-safe, and a near-miss is an error with a fix hint (§5.1, §5.3) |
+| A directive whose value is ignored: any value of a flag means true, or a level has no effect | Every value is checked; a directive that does nothing doesn't exist (§5.2) |
+| A description pasted into generated Go without escaping, so a quote breaks the build | Every literal reaches the template already encoded (§6) |
+| A path parameter that doesn't parse answers 500 | A bad parameter is `errors.Invalid` (400) (§7) |
+| A permission stored per route and never enforced: nothing calls the check, or the route reaches the request after the auth middleware ran | The route is in the context before the guard runs, guards come from the route table, and registration fails closed (§7, §8) |
+| A command palette that lists every route to every signed-in user | Search filters results through the same guard (§9) |
 | Navigation and breadcrumbs maintained by hand beside the route metadata | The route table is data an app can build them from (backlog: a `parent` directive) |
-| Four copies of the API spec that disagree, one of them used to generate the mobile client | One spec file; the server can serve it (§10) |
-| The version prefix stripped from the code by text substitution but kept in the embedded spec | The prefix comes from the spec's `servers` entry (§10) |
-| A header the server enforces that the spec doesn't describe; 403 sent where the spec says 401 | Guards come from the spec's `security`; statuses come from error kinds (§10) |
+| Several copies of an API spec that disagree | One spec file; the server can serve it (§10) |
+| A version prefix that differs between the code and the spec | The prefix comes from the spec's `servers` entry (§10) |
+| A server that enforces what the spec doesn't describe, or sends another status than the spec says | Guards come from the spec's `security`; statuses come from error kinds (§10) |
 | API errors that are the code's English `Error()` text | Errors are written with `errors.Public` and `errors.KindOf` (§10) |
-| An editor extension whose regular expressions accept what the generator rejects | One rule engine behind the generator, the CLI, the language server and the agent hooks (§11) |
+| An editor extension that accepts what the generator rejects | One rule engine behind the generator, the CLI, the language server and the agent hooks (§11) |
 
 ## 2. The idea
 
@@ -62,8 +62,8 @@ The failure shapes this design has to make impossible:
 | D7 | Domain owner | `routes/v1` lives in this repository (schema and conformance files) until a second package produces or consumes it; then it moves to genx | (Claude), accepted with the plan on 2026-11-18 (ADR 0001) |
 | D8 | Router | `net/http` `ServeMux` patterns, as auth's D21. No third-party router | (Claude) |
 | D9 | Handler shape | `func (h *H) X(w http.ResponseWriter, r *http.Request, <params>) error`; parameters come from the signature | (Claude) |
-| D10 | Route meta | None. A generated route table replaces the protobuf meta: search joins `route.*` labels to it by key (§9). genx needs no `meta` on `labels/v1` | (Claude), explained to epistemer and accepted with the plan on 2026-11-18 (ADR 0001) |
-| D11 | Auth levels | `public`, `session`, `unverified`, and the default: the route's permission at `Verified`. zp's `root` is dropped: `access.Root` already holds every permission | epistemer (2026-11-18) |
+| D10 | Route meta | None. A generated route table holds the facts: search joins `route.*` labels to it by key (§9). genx needs no `meta` on `labels/v1` | (Claude), explained to epistemer and accepted with the plan on 2026-11-18 (ADR 0001) |
+| D11 | Auth levels | `public`, `session`, `unverified`, and the default: the route's permission at `Verified`. There is no `root`: `access.Root` already holds every permission | epistemer (2026-11-18) |
 | D12 | Fail closed | The route is in the context before the guard. `Register` panics when a guarded route has no guard, and the guard refuses a permission that isn't declared | (Claude) |
 | D13 | API server | Chosen by spike S2 among ogen, oapi-codegen's strict `std-http` server, and oapi-codegen's types with this package's own `routes` template | (Claude), spike |
 | D14 | Errors | Handlers return errors; the package writes them through `errors.Public` and `errors.KindOf`: an app hook for HTML, the `{code, message}` envelope for JSON | (Claude) |
@@ -101,10 +101,10 @@ Go treats a comment of the form `//word:value` as a directive: gofmt leaves it a
 func (h *H) Category(w http.ResponseWriter, r *http.Request, id int64) error {
 ```
 
-- zp's vocabulary stays: `key method path desc auth view search entity`. `view` and `search` are flags without a value.
+- The vocabulary is `key method path desc auth view search entity`. `view` and `search` are flags without a value.
 - `//p[<param>]:label` becomes `//h:param <param> label <text>`, because the bracket form isn't a directive to gofmt.
-- `perm` is new (§8). `bundle` goes: it never did anything.
-- A package's mount prefix (zp's `/admin`) is a producer flag, not a directive.
+- `perm` lets routes share a permission (§8).
+- A package's mount prefix (such as `/admin`) is a producer flag, not a directive.
 - Paths use `ServeMux` wildcards: `{id}`, `{path...}`.
 
 ### 5.2 Values
@@ -128,9 +128,9 @@ A route's parameters keep the handler signature's order.
 Every diagnostic has a position (`file:line:col`, as `go vet` prints) and a stable message, tested word for word. The engine scans every comment of a file, not only the doc comments of functions, so a block of directives a blank line away from its function is an error, not lost.
 
 **Errors** (the producer writes nothing):
-- an unknown directive, or a near-miss, with the fix. A near-miss is a comment line that, after `//`, has optional spaces, `h` or `H`, optional spaces and a `:` (`// h:key`, `//H:key`, `//h :key`); or `//`, optional spaces, `h`, one space and a directive name (`//h key …`); or `//`, optional spaces and `p[` (zp's old parameter form). Ordinary comments, such as `// Handler serves…`, never match;
+- an unknown directive, or a near-miss, with the fix. A near-miss is a comment line that, after `//`, has optional spaces, `h` or `H`, optional spaces and a `:` (`// h:key`, `//H:key`, `//h :key`); or `//`, optional spaces, `h`, one space and a directive name (`//h key …`); or `//`, optional spaces and `p[` (the bracket form). Ordinary comments, such as `// Handler serves…`, never match;
 - a directive given twice on one handler, or a bad value (a flag's value other than `true`, an empty `desc`, a path without a leading `/` or with a trailing one);
-- two keys of one package whose Go names come out the same (`pricingPlans`, `pricing_plans`);
+- two keys of one package whose Go names come out the same (`priceLists`, `price_lists`);
 - a block of directives that isn't the doc comment of a function;
 - a missing `key`, `method` or `path`;
 - a duplicate key, or a duplicate method and pattern;
@@ -239,7 +239,7 @@ var (
 
   The producer resolves both variable names. i18n's `labels` generator writes the Go. There is no `meta`.
 - `handlers.Search(r, g, tr, code, table, q)` calls `g.Admit(r)` once, then runs one `tr.Search` over the prefix `route.` with `Contains` set to the query. Its `Match` looks each key up in the generated table and keeps the routes the query asks for (searchable, view, entity) that the admit check passes.
-- **Cost.** `tr.Search` walks the prefix in one bbolt read transaction and unmarshals each catalog entry; that walk is the same with or without meta and dominates. zp's way added a protobuf decode per entry. Here each entry costs a map lookup in the table and a memoized permission check, and the session is read once per query. M2.6 benchmarks the whole call, admit check included, on 300 routes: under 1 ms on the development machine.
+- **Cost.** `tr.Search` walks the prefix in one bbolt read transaction and unmarshals each catalog entry; that walk is the same with or without meta and dominates. Each entry costs a map lookup in the table and a memoized permission check, and the session is read once per query. M2.6 benchmarks the whole call, admit check included, on 300 routes: under 1 ms on the development machine.
 
 ## 10. The API
 
@@ -270,7 +270,7 @@ var (
 | Path | What |
 |---|---|
 | `cmd/handlers lsp` | A language server over the rule engine: diagnostics as you type, completion of directives, values and parameter names, hover with the directive's doc, go to definition for `entity` keys |
-| `dev/vscode` | zp's extension (TextMate grammar and completions), copied without its history and renamed. It becomes a thin client of `handlers lsp`; its completions move into the server, so the two can't drift. CI builds the `.vsix` as an artifact, never committed |
+| `dev/vscode` | An existing extension (TextMate grammar and completions), copied without its history and renamed. It becomes a thin client of `handlers lsp`; its completions move into the server, so the two can't drift. CI builds the `.vsix` as an artifact, never committed |
 | `dev/claude-plugin` | A Claude Code plugin: `hooks/hooks.json` has a PostToolUse hook on `Edit\|Write` that runs `handlers vet` on the edited file's package and answers `{"decision": "block", "reason": …}` when it fails, which shows the faults beside the edit without undoing it; from M6.2, `skills/handlers/` is the package's skill. It ships no language server: Claude Code gives `.go` to one server, and that should stay gopls (ADR 0004). `.claude-plugin/marketplace.json` at the repository root, with a `git-subdir` source, makes it installable with `claude plugin install handlers@epistemer-handlers` |
 | `dev/gemini-extension` | A Gemini CLI extension with the same `vet` hook and a context file, for work delegated to agy |
 
@@ -280,7 +280,7 @@ var (
 ## 12. Tests
 
 - Each generator is golden-tested with `genxtest.Render` and `RenderParams`. A second run gives the same bytes, and every labels file passes genx's conformance files.
-- Every diagnostic has a test with its exact message. zp's real faults are rebuilt in a toy package: a duplicate key, a gofmt'd `// p[...]`, a parameter whose name differs from its wildcard, two conflicting patterns.
+- Every diagnostic has a test with its exact message. The faults of §1 are built in a toy package: a duplicate key, a gofmt'd `// p[...]`, a parameter whose name differs from its wildcard, two conflicting patterns.
 - Every module (the root, `authguard`, the nested test module, the example) runs its tests with the race detector in CI.
 - A nested test module compiles and vets the generated code, and checks with `httptest`:
   - a bad parameter gives 400;
@@ -311,7 +311,7 @@ Breadcrumbs from a `parent` directive; nav and menu metadata; API keys; a client
 
 | Risk | Likelihood / impact | Check |
 |---|---|---|
-| A zp route shape the new grammar can't express, or a pattern `ServeMux` refuses | Medium / medium | S1 runs every route through the draft rules |
+| A route shape the grammar can't express, or a pattern `ServeMux` refuses | Medium / medium | S1 runs every route through the draft rules |
 | No OpenAPI generator meets §10 without patches | Low / high | S2's kill criterion: if none does, `routes` renders the API too, over oapi-codegen's types |
 | A language server on every keystroke is slow on a large package | Medium / medium | The syntax pass alone runs on change (§11); S3 measures both passes on 200+ routes |
 | Permission per route gives too many to manage | Medium / low | S1's count; `//h:perm`; groups in `auth/access` |

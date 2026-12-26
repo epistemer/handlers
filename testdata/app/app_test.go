@@ -46,7 +46,7 @@ func TestAdminRoutesHTTPAndLabels(t *testing.T) {
 	if err := tr.CreateLocale(i18n.Locale{Code: "fr"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Set("fr", "route.orders.detail", "Détail de commande"); err != nil {
+	if err := tr.Set("fr", "route.orders.detail", "D\u00e9tail de commande"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.Set("fr", "route_param.orders.detail.id", "ID commande"); err != nil {
@@ -56,7 +56,7 @@ func TestAdminRoutesHTTPAndLabels(t *testing.T) {
 	h := &admin.H{}
 	g := &handlerstest.Guard{
 		Session: true,
-		Granted: map[string]bool{"orders.manage": true},
+		Granted: map[handlers.Perm]bool{adminroutes.PermOrdersManage: true},
 	}
 	mux := http.NewServeMux()
 	adminroutes.Register(mux, h, g)
@@ -149,7 +149,7 @@ func TestAdminRoutesHTTPAndLabels(t *testing.T) {
 		if rec.Code != 200 || rec.Body.String() != "order:42:tok1" {
 			t.Fatalf("GET /admin/orders/42/tok1 = (%d, %q)", rec.Code, rec.Body.String())
 		}
-		if h.LastRoute.Key != "orders.detail" || h.LastRoute.Permission != "orders.manage" || h.LastRoute.Params[0].From != "orders.list" {
+		if h.LastRoute.Key != "orders.detail" || h.LastRoute.Permission != adminroutes.PermOrdersManage || h.LastRoute.Params[0].From != "orders.list" {
 			t.Errorf("handler route = %+v", h.LastRoute)
 		}
 
@@ -167,7 +167,7 @@ func TestAdminRoutesHTTPAndLabels(t *testing.T) {
 			t.Errorf("without session = %d, want 401", rec401.Code)
 		}
 		g.Session = true
-		g.Granted = map[string]bool{"orders.manage": true}
+		g.Granted = map[handlers.Perm]bool{adminroutes.PermOrdersManage: true}
 	})
 
 	t.Run("URL builders escape segments and preserve rest slashes", func(t *testing.T) {
@@ -206,13 +206,13 @@ func TestAdminRoutesHTTPAndLabels(t *testing.T) {
 		if got := rt.Label.T(ctxEN); got != "Order detail" {
 			t.Errorf("route label en = %q", got)
 		}
-		if got := rt.Label.T(ctxFR); got != "Détail de commande" {
+		if got := rt.Label.T(ctxFR); got != "D\u00e9tail de commande" {
 			t.Errorf("route label fr = %q", got)
 		}
 		if got := rt.Params[0].Label.T(ctxFR); got != "ID commande" {
 			t.Errorf("param label fr = %q", got)
 		}
-		if got := adminroutes.L10n("route.orders.detail").T(ctxFR); got != "Détail de commande" {
+		if got := adminroutes.L10n("route.orders.detail").T(ctxFR); got != "D\u00e9tail de commande" {
 			t.Errorf("L10n lookup fr = %q", got)
 		}
 	})
@@ -367,15 +367,15 @@ func TestAPIRoutesADR0003(t *testing.T) {
 	impl := &toyAPI{}
 	g := &handlerstest.Guard{
 		Session: true,
-		Granted: map[string]bool{
-			"orders.read":     true,
-			"api.get_order":   true,
-			"api.place_order": true,
+		Granted: map[handlers.Perm]bool{
+			apiroutes.PermOrdersRead:    true,
+			apiroutes.PermApiGetOrder:   true,
+			apiroutes.PermApiPlaceOrder: true,
 		},
 	}
 
 	apiMux := http.NewServeMux()
-	apiroutes.Mount(apiMux, g, spec, func(rt *openapi.Router) {
+	apiroutes.Mount(apiMux, handlerstest.SessionGuard{Guard: g}, spec, func(rt *openapi.Router) {
 		apigen.HandlerWithOptions(
 			apigen.NewStrictHandlerWithOptions(impl, nil, apigen.StrictHTTPServerOptions{
 				RequestErrorHandlerFunc:  rt.RequestError,

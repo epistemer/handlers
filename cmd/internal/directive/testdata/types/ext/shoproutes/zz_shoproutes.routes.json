@@ -1,0 +1,11 @@
+{
+  "domain": "routes/v1",
+  "producer": "handlers",
+  "source": "ext/shop",
+  "package": {"name": "shoproutes", "dir": "ext/shoproutes", "path": "toy/ext/shoproutes"},
+  "surface": "html",
+  "routes": [],
+  "permissions": [
+    {"key": "orders.read", "var": "PermOrdersRead", "text": "Read orders", "level": "verified"}
+  ]
+}

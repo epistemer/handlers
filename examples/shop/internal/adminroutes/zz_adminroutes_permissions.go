@@ -7,5 +7,5 @@ import (
 )
 
 var (
-	PermOrdersManage = access.Permission("orders.manage", "Manage orders")
+	PermOrdersDetail = access.Permission("orders.detail", "Order detail")
 )

@@ -1,0 +1,1 @@
+routes[0].permissionGo: must be absent when auth is session

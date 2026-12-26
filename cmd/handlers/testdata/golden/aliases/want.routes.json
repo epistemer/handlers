@@ -4,7 +4,8 @@
   "source": "aliases",
   "package": {
     "name": "aliasesroutes",
-    "dir": "aliasesroutes"
+    "dir": "aliasesroutes",
+    "path": "golden/aliasesroutes"
   },
   "surface": "html",
   "prefix": "",

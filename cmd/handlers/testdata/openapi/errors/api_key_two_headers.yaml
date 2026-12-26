@@ -1,0 +1,19 @@
+openapi: 3.0.3
+info: {title: Test, version: 1.0.0}
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      security: [{keyA: []}, {keyB: []}]
+      x-permission: orders.read
+      responses: {"200": {description: ok}}
+components:
+  securitySchemes:
+    keyA: {type: apiKey, in: header, name: X-API-Key}
+    keyB: {type: apiKey, in: header, name: X-Other-Key}
+  schemas:
+    Error:
+      type: object
+      properties:
+        code: {type: string}
+        message: {type: string}

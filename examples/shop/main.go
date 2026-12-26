@@ -12,6 +12,7 @@
 // written there, one file per message.
 package main
 
+//go:generate go tool templ generate
 //go:generate go tool genx
 
 import (
@@ -37,8 +38,10 @@ import (
 	"github.com/epistemer/handlers/examples/shop/internal/adminroutes"
 	"github.com/epistemer/handlers/examples/shop/internal/settings"
 	"github.com/epistemer/handlers/examples/shop/internal/shop"
+	"github.com/epistemer/handlers/middleware"
 	"github.com/epistemer/handlers/openapi"
 	"github.com/epistemer/i18n"
+	"github.com/epistemer/ui/theme"
 	"github.com/spf13/cobra"
 )
 
@@ -84,13 +87,22 @@ func serve(ctx context.Context, cfg *settings.Serve) error {
 		return err
 	}
 
+	var flash []middleware.FlashOption
+	if cfg.AuthCookieInsecure() { // plain HTTP in development, as auth's cookies
+		flash = append(flash, middleware.FlashInsecure())
+	}
+	h, err := newAdmin(tr, shop.NewStore(), flash...)
+	if err != nil {
+		return err
+	}
+
 	dir := shop.NewDirectory()
 	dir.Add("u1", "sara@toyshop.example", "Sara", "sara@toyshop.example")
 	var out auth.Sender = shop.NewOutbox()
 	if d := os.Getenv("SHOP_DEMO_MAIL"); d != "" {
 		out = mailbox(d)
 	}
-	a, err := auth.New(db, cfg, dir, out, auth.WithReject(admin.ErrorPage))
+	a, err := auth.New(db, cfg, dir, out, auth.WithReject(h.ErrorPage))
 	if err != nil {
 		return err
 	}
@@ -104,7 +116,7 @@ func serve(ctx context.Context, cfg *settings.Serve) error {
 		}
 	}
 
-	handler, err := newHandler(a, ac, tr, shop.NewStore())
+	handler, err := newHandler(h, a, ac)
 	if err != nil {
 		return err
 	}
@@ -149,28 +161,44 @@ func serve(ctx context.Context, cfg *settings.Serve) error {
 	return <-stopped
 }
 
-// newHandler wires the admin HTML surface (/admin) and JSON API (/api/v1), each
-// on its own ServeMux with its own auth.Load carrier, wrapped by i18n.
-func newHandler(a *auth.Auth, ac *access.Access, tr *i18n.Translator, store *shop.Store) (http.Handler, error) {
+// newAdmin returns the admin's handlers, with every table's declaration
+// checked: a mistake in one stops the start, not a request. newHandler gives
+// them auth, whose reject page is theirs.
+func newAdmin(tr *i18n.Translator, store *shop.Store, flash ...middleware.FlashOption) (*admin.H, error) {
+	if err := admin.Check(); err != nil {
+		return nil, err
+	}
+	th, err := theme.New(adminroutes.Prefix+"/ui/", theme.Defaults{})
+	if err != nil {
+		return nil, err
+	}
+	return &admin.H{
+		Store: store,
+		Table: handlers.NewTable(adminroutes.Routes, apiroutes.Routes),
+		Tr:    tr,
+		Theme: th,
+		Flash: middleware.NewFlash(flash...),
+	}, nil
+}
+
+// newHandler wires the admin pages (/admin) and JSON API (/api/v1), each on
+// its own ServeMux with its own auth.Load carrier, wrapped by i18n.
+func newHandler(h *admin.H, a *auth.Auth, ac *access.Access) (http.Handler, error) {
 	guard := authguard.New(a, ac)
-	table := handlers.NewTable(adminroutes.Routes, apiroutes.Routes)
+	h.Auth, h.Guard = a, guard
 
 	adminMux := http.NewServeMux()
-	adminH := &admin.H{
-		Auth:  a,
-		Store: store,
-		Guard: guard,
-		Table: table,
-		Tr:    tr,
-	}
-	adminroutes.Register(adminMux, adminH, guard, handlers.WithErrors(admin.ErrorPage))
+	adminroutes.Register(adminMux, h, guard,
+		handlers.WithErrors(h.ErrorPage),
+		handlers.WithMiddleware(h.Middleware),
+	)
 
 	spec, err := api.GetSpec()
 	if err != nil {
 		return nil, err
 	}
 	apiMux := http.NewServeMux()
-	apiSrv := &api.Server{Auth: a, Store: store}
+	apiSrv := &api.Server{Auth: a, Store: h.Store}
 	apiroutes.Mount(apiMux, guard, spec, func(rt *openapi.Router) {
 		api.HandlerWithOptions(
 			api.NewStrictHandlerWithOptions(apiSrv, nil, api.StrictHTTPServerOptions{
@@ -186,9 +214,10 @@ func newHandler(a *auth.Auth, ac *access.Access, tr *i18n.Translator, store *sho
 	})
 
 	root := http.NewServeMux()
-	root.Handle(adminroutes.Prefix+"/", a.Load(auth.Cookie())(adminMux))
+	root.Handle(adminroutes.Prefix+"/", http.NewCrossOriginProtection().Handler(h.Flash.Middleware(a.Load(auth.Cookie())(adminMux))))
+	root.Handle(adminroutes.Prefix+"/ui/", h.Theme) // ui's stylesheet and scripts
 	root.Handle(apiroutes.Prefix+"/", a.Load(auth.Bearer())(apiMux))
-	return tr.Middleware()(root), nil
+	return h.Tr.Middleware()(root), nil
 }
 
 // mailbox delivers each message to its own file for local demo runs.

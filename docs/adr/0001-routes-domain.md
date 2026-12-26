@@ -11,12 +11,12 @@
 
 An app built on neozp serves two kinds of routes: admin pages, rendered on
 the server and declared next to their handlers, and a JSON API that other
-programs call, described by an OpenAPI file. zp had a pipeline for each, and
-they shared nothing but the server. The admin pipeline's comment directives
-are liked by the people who write them, but its faults passed silently: a
-duplicate key, directives that gofmt broke, values it ignored, permissions it
-stored and never enforced. The API's spec was copied four times and the
-copies drifted. [brief.md](../brief.md) §1 lists the failure shapes.
+programs call, described by an OpenAPI file. With a pipeline for each, the
+two share nothing but the server. Comment directives are pleasant to write,
+but when nothing checks them their faults pass silently: a duplicate key, a
+directive that gofmt broke, a value that is ignored, a permission that is
+stored and never enforced. A spec that exists in several copies drifts.
+[brief.md](../brief.md) §1 lists the failure shapes.
 
 What constrains the answer:
 
@@ -35,7 +35,7 @@ What constrains the answer:
 
 ## Options
 
-1. **Two pipelines, as zp.** Admin directives produce Go; the API keeps a
+1. **Two pipelines.** Admin directives produce Go; the API keeps a
    third-party server. Registration, guards, labels and search are written
    twice, and the API gets none of the admin side's labels or permissions.
 2. **One schema for both.** Either a Go DSL for every route, with the

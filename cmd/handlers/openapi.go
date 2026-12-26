@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"net/url"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -80,8 +81,16 @@ func runOpenAPI(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	extCounts := countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel, cfg.pkgName)
-	doc, diags := analyzeOpenAPI(spec, cfg.sourceRel, cfg.pkgName, cfg.outRel, *keyPrefix, extCounts)
+	outPath := directive.ImportPath(cfg.absOutDir)
+	specDir := filepath.Dir(absSpecPath)
+	doc, diags := analyzeOpenAPI(spec, cfg.sourceRel, cfg.pkgName, cfg.outRel, *keyPrefix, openAPIEnv{
+		extCounts: countCommittedTakingRoutes(cfg.modRoot, cfg.sourceRel, cfg.outRel, outPath),
+		outPath:   outPath,
+		resolve: func(importPath, name string) (string, string) {
+			return directive.ResolvePermImportPath(specDir, importPath, name)
+		},
+	})
+	doc.Package.Path = outPath
 
 	hasError := false
 	for _, d := range diags {
@@ -117,19 +126,37 @@ type openAPIOpInfo struct {
 	auth     string
 	permKey  string
 	permText string
-	permFrom string
-	hasXPerm bool
-	label    string
-	maxBody  int64
-	within   int64
-	params   []paramDoc
+	// permName and permImport are x-permission's "<Name> from <import
+	// path>" (A15); permGo is the route's import of it.
+	permName   string
+	permImport string
+	permGo     *permGoDoc
+	hasXPerm   bool
+	label      string
+	maxBody    int64
+	within     int64
+	params     []paramDoc
 }
 
-func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix string, extCounts ...map[string]int) (routesDoc, []openAPIDiag) {
-	var externalTakes map[string]int
-	if len(extCounts) > 0 {
-		externalTakes = extCounts[0]
+// openAPIEnv is what analyzeOpenAPI knows of the module around the file.
+type openAPIEnv struct {
+	// extCounts counts, by permission variable, the routes of other
+	// packages that import this package's permissions.
+	extCounts map[string]int
+	// outPath is the routes package's import path; "" when unknown.
+	outPath string
+	// resolve checks that the package at importPath declares the
+	// permission name, returning the package's name or what is wrong;
+	// nil skips the check.
+	resolve func(importPath, name string) (pkgName, msg string)
+}
+
+func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix string, envs ...openAPIEnv) (routesDoc, []openAPIDiag) {
+	var env openAPIEnv
+	if len(envs) > 0 {
+		env = envs[0]
 	}
+	externalTakes := env.extCounts
 	var diags []openAPIDiag
 	addErr := func(loc, msg string) {
 		diags = append(diags, openAPIDiag{location: loc, message: msg, severity: directive.Error})
@@ -161,6 +188,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 	seenRouteKey := make(map[string]string)
 
 	var ops []*openAPIOpInfo
+	callers := &docCallers{}
 
 	// x-within belongs on an operation. On the document or a path it would
 	// be ignored, and an ignored freshness requirement is a silent downgrade.
@@ -218,7 +246,9 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 					}
 				}
 
-				auth, permKey, permText, permFrom, hasXPerm := checkOpenAPISecurity(loc, spec, op, pkgName, addErr)
+				auth, pv, hasXPerm, caller := checkOpenAPISecurity(loc, spec, op, addErr)
+				callers.add(loc, caller, addErr)
+				permKey, permText := pv.Key, pv.Text
 
 				routeKey := ""
 				if rawKey, hasXKey := op.Extensions["x-route-key"]; hasXKey {
@@ -251,6 +281,10 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 				if auth == "permission" && !hasXPerm {
 					permKey = routeKey
 				}
+				if pv.Name != "" && env.outPath != "" && pv.From == env.outPath {
+					addErr(loc, fmt.Sprintf("x-permission %s from %s: %s is this package's routes package: write the permission's key", pv.Name, pv.From, pv.From))
+					pv = directive.PermValue{}
+				}
 
 				label := resolveOpenAPIOpLabel(loc, op, opID, addErr)
 				maxBody := checkOpenAPIMaxBody(loc, method, op, addErr)
@@ -262,27 +296,30 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 				}
 
 				ops = append(ops, &openAPIOpInfo{
-					loc:      loc,
-					method:   method,
-					path:     pathStr,
-					op:       op,
-					pathItem: pathItem,
-					opID:     opID,
-					goName:   goName,
-					routeKey: routeKey,
-					auth:     auth,
-					permKey:  permKey,
-					permText: permText,
-					permFrom: permFrom,
-					hasXPerm: hasXPerm,
-					label:    label,
-					maxBody:  maxBody,
-					within:   within,
-					params:   params,
+					loc:        loc,
+					method:     method,
+					path:       pathStr,
+					op:         op,
+					pathItem:   pathItem,
+					opID:       opID,
+					goName:     goName,
+					routeKey:   routeKey,
+					auth:       auth,
+					permKey:    permKey,
+					permText:   permText,
+					permName:   pv.Name,
+					permImport: pv.From,
+					hasXPerm:   hasXPerm,
+					label:      label,
+					maxBody:    maxBody,
+					within:     within,
+					params:     params,
 				})
 			}
 		}
 	}
+
+	docKind := callers.kind()
 
 	// Count permissions and check label/permission variable collisions.
 	pb := newPermBuilder()
@@ -294,73 +331,64 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 	labelVars := make(map[string]labelOwner)
 
 	type openAPIPermTrack struct {
-		hasDecl     bool
-		declLoc     string
 		declCount   int
 		declText    string
 		declTextLoc string
-		hasTaken    bool
-		takenPkg    string
-		takenLoc    string
-	}
-	type openAPITakenOccur struct {
-		permKey string
-		pkg     string
-		loc     string
 	}
 	permTracks := make(map[string]*openAPIPermTrack)
-	var takenOccurs []openAPITakenOccur
+	// A15: the alias the routes package imports a permission's package by.
+	importAliases := make(map[string]string)
+	usedAliases := maps.Clone(reservedAliases)
+	importAlias := func(importPath, name string) string {
+		if a, ok := importAliases[importPath]; ok {
+			return a
+		}
+		if !isGoIdentifier(name) {
+			name = "perms"
+		}
+		a := name
+		for n := 2; usedAliases[a]; n++ {
+			a = fmt.Sprintf("%s%d", name, n)
+		}
+		usedAliases[a] = true
+		importAliases[importPath] = a
+		return a
+	}
 
 	for _, info := range ops {
-		if info.auth == "permission" && info.permKey != "" {
+		if info.auth == "permission" && info.permName != "" {
+			name := path.Base(info.permImport)
+			if env.resolve != nil {
+				pkgName, msg := env.resolve(info.permImport, info.permName)
+				if msg != "" {
+					addErr(info.loc, fmt.Sprintf("x-permission %s from %s: %s", info.permName, info.permImport, msg))
+					continue
+				}
+				name = pkgName
+			}
+			info.permGo = &permGoDoc{Import: info.permImport, Alias: importAlias(info.permImport, name), Name: info.permName}
+		} else if info.auth == "permission" && info.permKey != "" {
 			pt := permTracks[info.permKey]
 			if pt == nil {
 				pt = &openAPIPermTrack{}
 				permTracks[info.permKey] = pt
 			}
-			if info.permFrom != "" {
-				takenOccurs = append(takenOccurs, openAPITakenOccur{
-					permKey: info.permKey,
-					pkg:     info.permFrom,
-					loc:     info.loc,
-				})
-				if pt.hasDecl {
-					addErr(info.loc, fmt.Sprintf("permission %q is declared in this package at %s, so it can't be taken from %s", info.permKey, pt.declLoc, info.permFrom))
-				} else if pt.hasTaken && pt.takenPkg != info.permFrom {
-					addErr(info.loc, fmt.Sprintf("permission %q is taken from %s at %s, not %s", info.permKey, pt.takenPkg, pt.takenLoc, info.permFrom))
-				} else if !pt.hasTaken {
-					pt.hasTaken = true
-					pt.takenPkg = info.permFrom
-					pt.takenLoc = info.loc
+			pt.declCount++
+			if info.permText != "" {
+				if pt.declText != "" && pt.declText != info.permText {
+					addErr(info.loc, fmt.Sprintf("permission %q: text %q differs from %q at %s", info.permKey, info.permText, pt.declText, pt.declTextLoc))
+				} else if pt.declText == "" {
+					pt.declText = info.permText
+					pt.declTextLoc = info.loc
 				}
-				pb.addTaken(info.permKey, info.permFrom, false)
-			} else {
-				pt.declCount++
-				if !pt.hasDecl {
-					pt.hasDecl = true
-					pt.declLoc = info.loc
-					for _, prevTaken := range takenOccurs {
-						if prevTaken.permKey == info.permKey {
-							addErr(prevTaken.loc, fmt.Sprintf("permission %q is declared in this package at %s, so it can't be taken from %s", info.permKey, info.loc, prevTaken.pkg))
-						}
-					}
-				}
-				if info.permText != "" {
-					if pt.declText != "" && pt.declText != info.permText {
-						addErr(info.loc, fmt.Sprintf("permission %q: text %q differs from %q at %s", info.permKey, info.permText, pt.declText, pt.declTextLoc))
-					} else if pt.declText == "" {
-						pt.declText = info.permText
-						pt.declTextLoc = info.loc
-					}
-				}
-				pb.addDeclared(info.permKey, info.label, info.permText, false)
+			}
+			pb.addDeclared(info.permKey, info.label, info.permText, false)
 
-				gn := permGoName(info.permKey)
-				if prev, clash := permVars[gn]; clash && prev != info.permKey {
-					addErr(info.loc, fmt.Sprintf("keys %q and %q both give the Go name %s", prev, info.permKey, gn))
-				} else {
-					permVars[gn] = info.permKey
-				}
+			gn := permGoName(info.permKey)
+			if prev, clash := permVars[gn]; clash && prev != info.permKey {
+				addErr(info.loc, fmt.Sprintf("keys %q and %q both give the Go name %s", prev, info.permKey, gn))
+			} else {
+				permVars[gn] = info.permKey
 			}
 		}
 		if info.goName != "" && info.routeKey != "" {
@@ -393,11 +421,11 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 	}
 
 	for _, info := range ops {
-		if info.auth == "permission" && info.hasXPerm && info.permKey != "" && info.permFrom == "" {
+		if info.auth == "permission" && info.hasXPerm && info.permKey != "" {
 			pt := permTracks[info.permKey]
 			ext := 0
 			if externalTakes != nil {
-				ext = externalTakes[info.permKey]
+				ext = externalTakes[permGoName(info.permKey)]
 			}
 			if pt != nil && pt.declCount+ext == 1 {
 				addWarn(info.loc, fmt.Sprintf("x-permission %q is used by this operation only", info.permKey))
@@ -416,20 +444,21 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 	routes := make([]routeDoc, 0, len(ops))
 	for _, info := range ops {
 		routes = append(routes, routeDoc{
-			Key:        info.routeKey,
-			Method:     info.method,
-			Pattern:    info.path,
-			Name:       info.goName,
-			Var:        "L10n" + info.goName,
-			Text:       info.label,
-			Auth:       info.auth,
-			View:       false,
-			Search:     false,
-			Params:     info.params,
-			Permission: info.permKey,
-			MaxBody:    info.maxBody,
-			Within:     info.within,
-			Operation:  info.opID,
+			Key:          info.routeKey,
+			Method:       info.method,
+			Pattern:      info.path,
+			Name:         info.goName,
+			Var:          "L10n" + info.goName,
+			Text:         info.label,
+			Auth:         info.auth,
+			View:         false,
+			Search:       false,
+			Params:       info.params,
+			Permission:   info.permKey,
+			PermissionGo: info.permGo,
+			MaxBody:      info.maxBody,
+			Within:       info.within,
+			Operation:    info.opID,
 		})
 	}
 
@@ -439,12 +468,51 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 		Source:      sourceRel,
 		Package:     packageDoc{Name: pkgName, Dir: outRel},
 		Surface:     "json",
+		Callers:     docKind,
 		Prefix:      prefix,
 		Routes:      routes,
 		Permissions: pb.docs(),
 	}
 
 	return doc, diags
+}
+
+// docCallers decides the one kind of caller a document serves (A18): its
+// operations' schemes must all name sessions (HTTP bearer) or all name API
+// keys, since the routes package's Mount takes a guard that admits one kind.
+type docCallers struct {
+	first    string // the kind of the first operation that isn't public
+	firstLoc string
+}
+
+var callerWords = map[string]string{"sessions": "a session (HTTP bearer)", "keys": "an API key"}
+
+// add records an operation's kind, reporting one that lists both kinds or
+// that differs from the document's first.
+func (c *docCallers) add(loc, caller string, addErr func(loc, msg string)) {
+	switch caller {
+	case "":
+		return
+	case "both":
+		addErr(loc, "security lists an API key and a session (HTTP bearer): a guard admits one kind of caller; give keys and sessions each their own document")
+		return
+	}
+	if c.first == "" {
+		c.first, c.firstLoc = caller, loc
+		return
+	}
+	if caller != c.first {
+		addErr(loc, fmt.Sprintf("security lists %s, but %s lists %s: a document serves one kind of caller; give keys and sessions each their own document", callerWords[caller], c.firstLoc, callerWords[c.first]))
+	}
+}
+
+// kind is the document's callers: "sessions" when no operation names a
+// scheme (a public document needs no key).
+func (c *docCallers) kind() string {
+	if c.first == "" {
+		return "sessions"
+	}
+	return c.first
 }
 
 func parseOpenAPIPrefix(spec *openapi3.T, addErr func(loc, msg string)) string {
@@ -775,8 +843,26 @@ func schemaTypeDesc(s *openapi3.Schema) string {
 	return "schema"
 }
 
-func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, pkgName string, addErr func(loc, msg string)) (auth, permKey, permText, permFrom string, hasXPerm bool) {
+// checkOpenAPISecurity checks an operation's security and its x-auth and
+// x-permission. caller is the kind of caller the operation's schemes name
+// (A18): "" for a public operation, "sessions" for HTTP bearer, "keys" for
+// an API key, and "both" when it lists one of each; the document's own
+// kind is decided from all of them.
+func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, addErr func(loc, msg string)) (auth string, pv directive.PermValue, hasXPerm bool, caller string) {
 	isPublic := op.Security != nil && len(*op.Security) == 0
+	usesKey, usesBearer := false, false
+	defer func() {
+		switch {
+		case isPublic:
+			caller = ""
+		case usesKey && usesBearer:
+			caller = "both"
+		case usesKey:
+			caller = "keys"
+		case usesBearer:
+			caller = "sessions"
+		}
+	}()
 	if !isPublic {
 		var reqs openapi3.SecurityRequirements
 		if op.Security != nil {
@@ -796,7 +882,13 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 			if hasEmpty {
 				addErr(loc, "optional security isn't supported")
 			}
+			keyHeader := ""
 			for _, req := range reqs {
+				// A requirement that names two schemes means both in OpenAPI;
+				// authguard admits one credential, so it would become "either".
+				if len(req) > 1 {
+					addErr(loc, "a security requirement names more than one scheme (both would be needed); list each scheme as its own requirement")
+				}
 				for _, schemeName := range slices.Sorted(maps.Keys(req)) {
 					var ss *openapi3.SecuritySchemeRef
 					if spec.Components != nil && spec.Components.SecuritySchemes != nil {
@@ -806,8 +898,28 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 						addErr(loc, fmt.Sprintf("security names undeclared scheme %q", schemeName))
 						continue
 					}
-					if ss.Value.Type != "http" || !strings.EqualFold(ss.Value.Scheme, "bearer") {
-						addErr(loc, fmt.Sprintf("scheme %q isn't http bearer", schemeName))
+					// A14: an API key in a header is what authguard's
+					// WithAPIKeys reads; a bearer token is a session's.
+					switch {
+					case ss.Value.Type == "http" && strings.EqualFold(ss.Value.Scheme, "bearer"):
+						usesBearer = true
+					case ss.Value.Type == "apiKey" && ss.Value.In == "header":
+						usesKey = true
+						name := ss.Value.Name
+						switch {
+						case strings.TrimSpace(name) == "":
+							addErr(loc, fmt.Sprintf("scheme %q: an API key header needs a name", schemeName))
+						case strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Cookie"):
+							addErr(loc, fmt.Sprintf("scheme %q: an API key can't use the %s header, which a session uses", schemeName, name))
+						case keyHeader != "" && !strings.EqualFold(keyHeader, name):
+							addErr(loc, fmt.Sprintf("scheme %q: API keys in two headers (%s and %s); a guard reads one", schemeName, keyHeader, name))
+						default:
+							keyHeader = name
+						}
+					case ss.Value.Type == "apiKey":
+						addErr(loc, fmt.Sprintf("scheme %q: an API key goes in a header", schemeName))
+					default:
+						addErr(loc, fmt.Sprintf("scheme %q is neither http bearer nor an API key in a header", schemeName))
 					}
 				}
 			}
@@ -824,34 +936,44 @@ func checkOpenAPISecurity(loc string, spec *openapi3.T, op *openapi3.Operation, 
 		if hasXAuth {
 			addErr(loc, "x-auth on a public operation")
 		}
-		return "public", "", "", "", false
+		return "public", directive.PermValue{}, false, ""
 	}
 
 	if hasXAuth {
 		xAuth, ok := rawAuth.(string)
 		if !ok || xAuth != "session" {
 			addErr(loc, "x-auth must be session")
-		} else if hasXPermExt {
-			addErr(loc, "x-auth: session takes no x-permission")
+		} else {
+			if hasXPermExt {
+				addErr(loc, "x-auth: session takes no x-permission")
+			}
+			if usesKey {
+				addErr(loc, "x-auth: session takes no API key: a key reaches only a permission route")
+			}
 		}
 		if hasXPermExt {
-			checkXPermValue(loc, rawPerm, pkgName, addErr)
+			checkXPermValue(loc, rawPerm, addErr)
 		}
-		return "session", "", "", "", false
+		return "session", directive.PermValue{}, false, caller
 	}
 
 	if hasXPermExt {
-		pv, valid := checkXPermValue(loc, rawPerm, pkgName, addErr)
-		if valid {
-			return "permission", pv.Key, pv.Text, pv.From, true
+		// A key can't prove it was used a moment ago: authguard answers a key
+		// on a route with a window that it needs a person.
+		if _, within := op.Extensions["x-within"]; within && usesKey {
+			addErr(loc, "x-within with an API key: a key can't prove a person was present; drop the key scheme from this operation")
 		}
-		return "permission", "", "", "", true
+		pv, valid := checkXPermValue(loc, rawPerm, addErr)
+		if valid {
+			return "permission", pv, true, caller
+		}
+		return "permission", directive.PermValue{}, true, caller
 	}
 
-	return "permission", "", "", "", false
+	return "permission", directive.PermValue{}, false, caller
 }
 
-func checkXPermValue(loc string, raw any, pkgName string, addErr func(loc, msg string)) (directive.PermValue, bool) {
+func checkXPermValue(loc string, raw any, addErr func(loc, msg string)) (directive.PermValue, bool) {
 	xp, ok := raw.(string)
 	if !ok {
 		xp = fmt.Sprint(raw)
@@ -859,10 +981,6 @@ func checkXPermValue(loc string, raw any, pkgName string, addErr func(loc, msg s
 	pv, errStr := directive.ParsePerm(xp, "x-permission")
 	if errStr != "" {
 		addErr(loc, errStr)
-		return directive.PermValue{}, false
-	}
-	if pkgName != "" && pv.From != "" && pv.From == pkgName {
-		addErr(loc, fmt.Sprintf("x-permission: %s is this routes package; declare the permission here", pv.From))
 		return directive.PermValue{}, false
 	}
 	return pv, true

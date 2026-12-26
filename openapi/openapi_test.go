@@ -150,13 +150,18 @@ func loadTestSpec(t *testing.T) *openapi3.T {
 	return spec
 }
 
+var (
+	permOrdersRead  = handlerstest.Perm("orders.read")
+	permOrdersWrite = handlerstest.Perm("orders.write")
+)
+
 func testRoutes() []handlers.Route {
 	lbl := i18n.Key("test.api.lbl", "Test")
 	return []handlers.Route{
 		{Key: "api.root", Method: "GET", Prefix: "/api/v1", Pattern: "/", Surface: handlers.JSON, Auth: handlers.Public, Label: lbl, Operation: "rootInfo"},
 		{Key: "api.sign_in", Method: "POST", Prefix: "/api/v1", Pattern: "/auth/sign-in", Surface: handlers.JSON, Auth: handlers.Public, Label: lbl, Operation: "signIn"},
-		{Key: "api.get_order", Method: "GET", Prefix: "/api/v1", Pattern: "/orgs/{orgId}/orders/{orderId}", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.read", Label: lbl, Operation: "getOrder"},
-		{Key: "api.place_order", Method: "POST", Prefix: "/api/v1", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: "orders.write", Label: lbl, Operation: "placeOrder"},
+		{Key: "api.get_order", Method: "GET", Prefix: "/api/v1", Pattern: "/orgs/{orgId}/orders/{orderId}", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersRead, Label: lbl, Operation: "getOrder"},
+		{Key: "api.place_order", Method: "POST", Prefix: "/api/v1", Pattern: "/orders", Surface: handlers.JSON, Auth: handlers.Permission, Permission: permOrdersWrite, Label: lbl, Operation: "placeOrder"},
 		{Key: "api.upload_receipt", Method: "POST", Prefix: "/api/v1", Pattern: "/orders/{orderId}/receipt", Surface: handlers.JSON, Auth: handlers.Session, Label: lbl, Operation: "uploadReceipt"},
 	}
 }
@@ -260,7 +265,7 @@ func TestOpenAPIMountBehaviour(t *testing.T) {
 	routes := testRoutes()
 	g := &handlerstest.Guard{
 		Session: true,
-		Granted: map[string]bool{"orders.read": true, "orders.write": true},
+		Granted: map[handlers.Perm]bool{permOrdersRead: true, permOrdersWrite: true},
 	}
 
 	var mwEvents []string
@@ -370,7 +375,7 @@ func TestOpenAPIMountBehaviour(t *testing.T) {
 		if rec403.Code != 403 {
 			t.Errorf("no permission = %d", rec403.Code)
 		}
-		g.Granted = map[string]bool{"orders.read": true, "orders.write": true}
+		g.Granted = map[handlers.Perm]bool{permOrdersRead: true, permOrdersWrite: true}
 	})
 
 	t.Run("path-item and operation parameter validation", func(t *testing.T) {

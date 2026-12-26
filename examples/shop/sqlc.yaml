@@ -7,7 +7,11 @@ sql:
       go:
         package: "models"
         out: "internal/models"
+        sql_package: "pgx/v5"
         emit_all_enum_values: true
+        overrides:
+          - db_type: "pg_catalog.numeric"
+            go_type: {import: "github.com/shopspring/decimal", type: "Decimal"}
       json:
         out: "internal/models"
         filename: "codegen_request.json"

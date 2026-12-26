@@ -21,7 +21,8 @@
 | `github.com/epistemer/handlers` | `handlers` | The runtime (§11) and `genx.meta.yaml` with the generators `routes`, `labels`, `permissions` (§9) | errors, i18n |
 | | `handlers/handlerstest` | Test helpers (§11.6) | |
 | | `handlers/middleware` | (A7) Recovery for the app's own handlers, redirects and htmx, the error page, the flash (§11.8) | |
-| `github.com/epistemer/handlers/authguard` | `authguard` | A `Guard` over auth (§11.4) | auth |
+| `github.com/epistemer/handlers/authguard` | `authguard` | (A18) A `SessionGuard` over auth, for people who sign in (§11.4) | auth |
+| `github.com/epistemer/handlers/keyguard` | `keyguard`, `keyguard/keyguardtest` | (A18) A `KeyGuard` over `auth/apikey`, for programs that call with a key, and the test its stores pass (§11.9) | auth, auth/apikey |
 | `github.com/epistemer/handlers/openapi` | `openapi` | The adapter for oapi-codegen's server (§11.5) | kin-openapi |
 | `github.com/epistemer/handlers/cmd` | `cmd/handlers` | The command: `gen`, `openapi`, `vet`, `lsp` (§6) | golang.org/x/tools, kin-openapi |
 
@@ -166,7 +167,7 @@ func (h *H) Category(w http.ResponseWriter, r *http.Request, id int64) error {
 | `path` | starts with `/`; doesn't end with `/` unless it is `/`; `ServeMux` wildcards `{name}` and, last, `{name...}`; no `{$}` | required |
 | `desc` | text, not empty | the key made readable (§13.3), with a warning |
 | `auth` | `public`, `session`, `unverified` | the route's permission at `Verified` |
-| `perm` | `<key>`; (A7) `<key> <text>`, the permission's text; (A7) `<key> from <package>`, a permission another routes package declares | the route's key |
+| `perm` | `<key>`; (A7) `<key> <text>`, the permission's text; (A15) `<Name> from <package>`, a permission declared elsewhere, imported by its exported Go variable. (A15, breaking) A7's `<key> from <package>`, A17's `<key> from -` (v0.8.0) and the draft `<package>.<Name>` are retired | the route's key |
 | `view` | none, or `true`; (A9) GET routes only | off |
 | `search` | none, or `true`; (A9) GET routes only | off |
 | `entity` | another route's key, in the same package, not its own. (A9) Retired: an error naming `//h:param <name> from <key>` | none |
@@ -181,18 +182,25 @@ func (h *H) Category(w http.ResponseWriter, r *http.Request, id int64) error {
   to its step-up, as it does for `ErrNoSession`.
 - `unverified` declares the route's permission at `auth.Unverified`.
 - `perm` is only for routes whose `auth` is the default or `unverified`.
-- (A7) `perm`'s value is `<key> from <package>` when the word after the
-  key is `from` (then exactly one Go identifier must follow), else
-  `<key> <text>` when more follows, else `<key>`. A text can't begin with
-  the word "from". With `from`, the route takes the permission that
-  the routes package named `<package>` (its `-package`) declares, and this
-  package declares nothing for it. The `permissions` generator and `vet`
-  check that the package exists and declares it (§9); `gen` checks only
-  its own file.
+- (A15) `perm`'s value imports a permission when it starts with an
+  exported Go identifier: `<Name> from <package>`, with nothing after.
+  `<package>` is the name the handler's file imports a package by, as Go
+  code would write it (a blank import, for a file whose only use of the
+  package is the permission, goes by the package's own name), and
+  `<Name>` is an exported variable of type `*access.Perm` that package
+  declares: a routes package's generated `Perm…` variable, or a permission
+  business code declares with `access.Permission`. `gen`, `vet` and the
+  language server check that it exists, from the package's type
+  information, or, for a routes package whose Go isn't generated yet,
+  from its committed routes file; a missing one fails the build of the
+  routes. Its key, text and level are the declaration's, so the route
+  can't be `unverified`. The routes package imports the package and its
+  table carries the variable; nothing is declared for it.
+- Otherwise `perm`'s value is `<key> <text>` when more follows the key,
+  else `<key>`: a permission this package declares, shared by every route
+  of the package that names the key.
 - (A7) Routes of one package that give a permission a text give the same
-  one. A permission is declared or taken in a package, not both, and taken
-  from one package only.
-  Routes that share one must agree on `unverified`.
+  one. Routes that share one must agree on `unverified`.
 - Parameter types: `string`, `bool`, the integer types other than `uintptr`, a type whose
   underlying type is one of those, or a type `T` with `*T` implementing
   `encoding.TextUnmarshaler` and `T` implementing `encoding.TextMarshaler`;
@@ -241,11 +249,15 @@ kinds is reported; otherwise the first error, as `doesn't type-check`.
 | `param` | `h:param: write "h:param <name> label <text>"` · `h:param: no parameter <name>`. (A9) the first becomes `h:param: write "h:param <name> [from <key>] [label <text>]"`; `from`'s diagnostics are in ADR 0008 §7 |
 | `perm` with `public` or `session` | `h:perm needs a permission route, not auth <auth>` |
 | Routes sharing a permission disagree on `unverified` | `permission "<k>": <key a> is unverified and <key b> isn't` |
-| (A7) `from` naming this package | `h:perm: <package> is this routes package; declare the permission here` |
-| (A7) `from` not followed by exactly one Go identifier | `h:perm: write "h:perm <key> from <package>", with nothing after` |
 | (A7) Two texts for one permission | `permission "<k>": text "<b>" differs from "<a>" at <file>:<line>` |
-| (A7) Declared and taken in one package | `permission "<k>" is declared in this package at <file>:<line>, so it can't be taken from <package>` |
-| (A7) Taken from two packages | `permission "<k>" is taken from <other> at <file>:<line>, not <package>` |
+| (A15) A retired form: `<key> from <package>`, `<package>.<Name>` | `h:perm <key> from <package>: import the permission by its Go variable: write "h:perm Perm<Key> from <package>"` · `h:perm <package>.<Name>: write "h:perm <Name> from <package>"` |
+| (A15) A Go name with no `from <package>` | `h:perm: "<Name>" is not a key; to import a permission, write "h:perm <Name> from <package>"` · `h:perm <Name>: write "h:perm <Name> from <package>", with nothing after` |
+| (A15) `<package>` isn't a package name | `h:perm <Name> from <package>: "<package>" is not a package name` |
+| (A15) An import with `auth unverified` | `h:perm <Name> from <package>: its level is set where it is declared, not by h:auth unverified` |
+| (A15) `<package>` not an import of the handler's file | `h:perm <Name> from <package>: <package> isn't imported by <file>` |
+| (A15) `<package>` is this routes package | `h:perm <Name> from <package>: <package> is this package's routes package: write the permission's key` |
+| (A15) The package doesn't load, or doesn't declare `<Name>` | `h:perm <Name> from <package>: <path> can't be loaded` · `h:perm <Name> from <package>: <path> declares no <Name>` · `h:perm <Name> from <package>: <path> declares no permission <Name>` (a routes file) |
+| (A15) `<Name>` isn't a `*access.Perm` variable | `h:perm <Name> from <package>: <package>.<Name> is <declaration>, not a variable of type *access.Perm` |
 | Directives on two types | `directives on <A> and <B>: one handler type per package` |
 | A missing directive | `missing h:<name>` (key, method, path) |
 | Directives outside a doc comment | `directives must be the doc comment of a handler method` |
@@ -340,16 +352,23 @@ Messages are `<spec>: <location>: <message>`, the location as
 | No security, own or top-level | `<M> <p>: no security; write security: [] for a public operation` |
 | Optional security (an empty requirement beside others) | `<M> <p>: optional security isn't supported` |
 | An unknown scheme | `<M> <p>: security names undeclared scheme "<s>"` |
-| A scheme other than HTTP bearer | `<M> <p>: scheme "<s>" isn't http bearer` |
+| A scheme other than HTTP bearer or an API key in a header (A14) | `<M> <p>: scheme "<s>" is neither http bearer nor an API key in a header` · `<M> <p>: scheme "<s>": an API key goes in a header` |
+| An API key on a session operation (A14) | `<M> <p>: x-auth: session takes no API key: a key reaches only a permission route` |
+| (A18) An operation that lists an API key and a bearer scheme | `<M> <p>: security lists an API key and a session (HTTP bearer): a guard admits one kind of caller; give keys and sessions each their own document` |
+| (A18) Operations of two kinds of caller in one document | `<M> <p>: security lists <an API key \| a session (HTTP bearer)>, but <M2> <p2> lists <the other>: a document serves one kind of caller; give keys and sessions each their own document` |
+| A security requirement that names two schemes (A14) | `<M> <p>: a security requirement names more than one scheme (both would be needed); list each scheme as its own requirement` |
+| An API key header named `Authorization` or `Cookie`, with no name, or two names in one operation (A14) | `<M> <p>: scheme "<s>": an API key can't use the <name> header, which a session uses` · `an API key header needs a name` · `API keys in two headers (<a> and <b>); a guard reads one` |
+| An API key on an operation with `x-within` (A14) | `<M> <p>: x-within with an API key: a key can't prove a person was present; drop the key scheme from this operation` |
 | `x-permission` or `x-auth` on a public operation | `<M> <p>: x-permission on a public operation` · `<M> <p>: x-auth on a public operation` |
 | `x-auth` with `x-permission` | `<M> <p>: x-auth: session takes no x-permission` |
 | `x-auth` other than `session` | `<M> <p>: x-auth must be session` |
 | `x-permission`, `x-route-key` or `-key-prefix` not a key | `<M> <p>: x-permission "<v>" is not a key` · `<M> <p>: x-route-key "<v>" is not a key` · `-key-prefix "<v>" is not a key` |
+| (A15) An import whose package doesn't load, is this routes package, or doesn't declare `<Name>` | `<M> <p>: x-permission <Name> from <path>: ` and §5.2's A15 message |
 | Two operations, one key | `<M> <p>: key "<k>" also from operationId "<a>"` |
 | An empty `x-label` | `<M> <p>: x-label is empty` |
 | `x-max-body` | `<M> <p>: x-max-body must be a string, as "20MiB"` · `<M> <p>: x-max-body: "<v>" is not a size: write a positive whole number and B, KiB, MiB or GiB, as 20MiB` · `<M> <p>: x-max-body: "<v>" is larger than a body can be` · `<M> <p>: x-max-body on a GET route, which has no body` |
 | An operation name equal to a label or permission variable | as §5.2 |
-| (A7) `x-permission`: `from` naming this package, two texts, declared and taken, taken from two | `<M> <p>: ` and §5.2's A7 messages, with `x-permission:` for `h:perm:`, and `<M> <p>` in place of `<file>:<line>` |
+| (A7) `x-permission`: two texts; (A15) a retired form or a Go name with no `from` | `<M> <p>: ` and §5.2's messages, with `x-permission` for `h:perm`, `<import path>` for `<package>`, and `<M> <p>` in place of `<file>:<line>` |
 | An error response without the `Error` schema | `<M> <p>: response <code> doesn't use #/components/schemas/Error` (every `4XX`, `5XX` and `default` response with a JSON body) |
 | `Error` missing or wrong | `components/schemas/Error: needs string properties code and message` |
 | A path the mux can't route | `<M> <p>: path parameter "<n>" is not a Go identifier` · `<M> <p>: parameter {<n>} doesn't fill its segment` · `<M> <p>: parameter "<n>" sets allowReserved` |
@@ -366,7 +385,7 @@ are resolved before any check. `openapi -check` fails as `gen -check` does.
 | Extension | On | Means |
 |---|---|---|
 | `x-route-key` | operation | The whole route key (no `-key-prefix`), pinned across an `operationId` rename |
-| `x-permission` | operation | The permission's whole key; default the route key. (A7) As `perm`'s value (§4.2): `<key>`, `<key> <text>`, or `<key> from <package>` |
+| `x-permission` | operation | The permission's whole key; default the route key. As `perm`'s value (§4.2): `<key>`, (A7) `<key> <text>`, or (A15) `<Name> from <import path>`: an OpenAPI file has no imports, so it names the package by its whole import path (`PermOrdersRead from example.com/shop/internal/adminroutes`) |
 | `x-auth: session` | operation | A signed-in session without a permission |
 | `x-label` | operation, path parameter | The label text; default the operation's `summary`, else the `operationId` made readable; a parameter's name made readable |
 | `x-within` | operation | (A11) As `within`'s value (`5m`): how fresh the proof must be; not on a public operation |
@@ -384,6 +403,12 @@ except on path parameters (§7.1).
 - Auth: `security: []` is `public`; a bearer requirement is the route's
   permission (`x-permission` or the key), at `Verified`; with
   `x-auth: session`, `session`.
+- (A18) Callers: a document serves one kind of caller. Its operations'
+  schemes all name HTTP bearer (`callers: sessions`) or all name an API
+  key in a header (`callers: keys`); a document with only public
+  operations is `sessions`. One operation that lists both kinds, or two
+  operations of different kinds, is an error (§7.2), so the routes package's
+  `Mount` can ask for the one kind of guard (§10.3).
 - Name: the `operationId` with its first letter upper-cased.
 - Pattern: the path, with `{param}` kept; `operation` is the `operationId`;
   `source` is the spec's path.
@@ -403,14 +428,18 @@ Go names, resolved by the producer:
 | Route `var` | `L10n` + name |
 | Parameter `go` | The handler's parameter name; on the API, the wildcard's name |
 | Parameter `var` | `L10n` + route name + parameter `go` with its first letter upper-cased |
-| Permission `var` | `Perm` + the key split at `.`, `_` and `-`, each part's first letter upper-cased (`pricingPlans.fees` → `PermPricingPlansFees`) |
+| Permission `var` | `Perm` + the key split at `.`, `_` and `-`, each part's first letter upper-cased (`priceLists.items` → `PermPriceListsItems`) |
 | `type`, `import`, `alias` | The parameter's type as the generated package spells it (`shop.OrderID`), its package's import path (`""` for predeclared types) and the qualifier it is imported as. Aliases are the package's name, numbered on a collision (`shop2`), and never a name under which the generated file imports its own packages (`handlers`, `http`, `strconv`, `url`, `access`, `auth`, `openapi`, `openapi3`) |
 | `parse` | `text` for a text type; else the underlying type: `string`, `bool`, `int`, `int8` … `int64`, `uint`, `uint8` … `uint64` |
-| Permission `from` | (A7) Optional: the name of the routes package that declares it, never the file's own. An entry with `from` has `key` and `level` (the taking routes'), and no `var` or `text` |
+| Permission `from` | (A7) Retired in v0.9.0 (A15, breaking; A17's `from: "-"` with it): `permissions` lists only what the file's package declares, each with `key`, `var`, `text` and `level`; a route imports a permission declared elsewhere with `permissionGo` |
 | Parameter `from` | (A9) Optional: the key of a GET route of the same file without parameters, never the parameter's own route. A route's `entity` is no longer written |
 | `maxBody` | Optional integer of bytes (at least 1, absent on a `GET` route), from `//h:body` or `x-max-body` |
 | `withinSeconds` | (A11) Optional integer from 1 to 86400 (not on a public route), from `//h:within` or `x-within` |
+| `package.path` | (A15) Optional: the routes package's import path, so the routes generator can match a route's `permissionGo` to the routes file that declares it. Both producers write it |
+| Route `permissionGo` | (A15) In place of `permission`, for `//h:perm <Name> from <package>` and `x-permission: <Name> from <import path>`: `import` (the package's path), `alias` (as for a parameter's) and `name` (the exported variable) |
+| Permission `alias` | (A7) Retired with `from` (A15) |
 | `source` | The handler package's directory, or the spec's path, relative to the module root |
+| `callers` | (A18) On `surface: json` only, and required there: `sessions` or `keys`, the one kind of caller the API's guard admits. A `keys` document has no `session` route and no `withinSeconds`. `routesv1.Check` refuses it on `html`, missing on `json`, or any other value |
 
 ## 9. Generators
 
@@ -418,9 +447,9 @@ In `github.com/epistemer/handlers`'s `genx.meta.yaml`. No parameters.
 
 | Generator | Needs | Writes |
 |---|---|---|
-| `routes` | `routes/v1` | `<dir>/zz_<package>_routes.go` per routes file (§10) |
+| `routes` | `routes/v1` | `<dir>/zz_<package>_routes.go` per routes file (§10). (A15) A route's `Permission` is its permission's variable: the routes package's own, or `permissionGo`'s (`apiroutes.PermOrdersRead`, `shop.CancelOrders`). A `permissionGo` naming another routes file of the run is checked against it: `routes: <dir>: <key> imports <Name> from its own routes package: name the permission by its key` · `routes: <dir>: <key> imports <Name> from <dir b>, which declares no such permission`. Routes packages that import permissions from each other in a circle stop it with `routes: <dirs> imports a permission from a routes package that imports one back from it: declare the permissions they share in one of them, or in business code` |
 | `labels` | `routes/v1` | emits `labels/v1`: `<dir>/zz_<package>.labels.json` (§13) |
-| `permissions` | `routes/v1` | `<dir>/zz_<package>_permissions.go` per routes file that declares a permission (an entry without `from`). A key declared in two routes files stops it with `permission "<k>" is in <dir a> and <dir b>; declare it in one and take it from there with "from <package>"` (A7). (A7) A taken permission stops it with `permission "<k>" in <dir>: no routes package <P>` · `permission "<k>" in <dir>: two routes packages are named <P>, in <dir a> and <dir b>` · `permission "<k>" in <dir>: <P> doesn't declare it` · `permission "<k>" in <dir>: <key> is unverified and the declaration in <P> isn't` (or `isn't unverified and the declaration in <P> is`). `vet` gives the same messages at the taking route |
+| `permissions` | `routes/v1` | `<dir>/zz_<package>_permissions.go` per routes file that declares a permission. A key declared in two routes files stops it with `permission "<k>" is in <dir a> and <dir b>; declare it in one and import it from there by its variable`; `vet` says the same at the second, as `...; declare it in one and import it from there with "h:perm Perm<Key> from <package>"`, and checks every committed route that imports a permission from a vetted package: `h:perm <Name> from <package> in <dir>: <dir b> declares no permission <Name>` |
 
 ## 10. Generated Go
 
@@ -471,8 +500,14 @@ func Register(mux *http.ServeMux, h Handler, g handlers.Guard, opts ...handlers.
 // Mount registers the API's routes on mux through the router it passes to
 // register, which hands it to oapi-codegen's HandlerWithOptions. When
 // register returns, Mount panics if a route of the table wasn't registered.
-func Mount(mux *http.ServeMux, g handlers.Guard, spec *openapi3.T, register func(rt *openapi.Router), opts ...handlers.Option)
+// (A18) g admits the one kind of caller the document's security lists:
+// handlers.SessionGuard for callers: sessions (authguard), handlers.KeyGuard
+// for callers: keys (keyguard). Mounting the other kind doesn't compile.
+func Mount(mux *http.ServeMux, g handlers.<SessionGuard|KeyGuard>, spec *openapi3.T, register func(rt *openapi.Router), opts ...handlers.Option)
 ```
+
+Admin pages (§10.2) keep `handlers.Guard`: a page is only ever a
+session's.
 
 ### 10.4 Permissions
 
@@ -518,7 +553,7 @@ type Route struct {
 	Pattern    string    // the path as declared, without the prefix
 	Surface    Surface
 	Auth       Auth
-	Permission string    // the permission's key when Auth is Permission
+	Permission Perm      // (A15) the permission itself when Auth is Permission; nil otherwise
 	Label      i18n.TKer // route.<key>
 	View       bool
 	Searchable bool
@@ -620,6 +655,27 @@ func (p *Panic) Error() string // "panic: <Value>"
 - `WriteText` and `WriteJSON` are the defaults; `WriteJSON` is also the
   hook for code outside a route.
 
+(A18) A guard admits one kind of caller and says which:
+
+```go
+type Sessions struct{}
+type Keys struct{}
+
+// SessionGuard admits sessions and never an API key: authguard.
+type SessionGuard interface {
+	Guard
+	Callers() Sessions
+}
+
+// KeyGuard admits API keys and never a session: keyguard.
+type KeyGuard interface {
+	Guard
+	Callers() Keys
+}
+```
+
+A type has one `Callers` method, so no guard is both.
+
 ### 11.3 For generated code
 
 ```go
@@ -655,33 +711,21 @@ does.
 ```go
 package authguard // import "github.com/epistemer/handlers/authguard"
 
-// New returns a Guard over auth: session routes need a verified session
-// (a.Check), permission routes a.Check with ac.Can of the declared
+// New returns a SessionGuard over auth: session routes need a verified
+// session (a.Check), permission routes a.Check with ac.Can of the declared
 // permission. Prepare refuses a permission that isn't declared:
 // `authguard: route "<key>": permission "<p>" isn't declared`.
 // (A11) A route with a Within window also needs a proof made no longer ago
 // (auth.Within): an older one is auth.ErrStale.
-func New(a *auth.Auth, ac *access.Access, opts ...Option) handlers.Guard
+func New(a *auth.Auth, ac Permissions, opts ...Option) handlers.SessionGuard
 
-type Option func(*guard)
+// (A14, A18) Permissions is the store that says who holds a permission:
+// auth/access's *Access, or auth/accesspg's Pooled.
+type Permissions interface {
+	Can(p *access.Perm) auth.Requirement
+}
 
-// (A13) WithAPIKeys makes the guard admit API keys on the JSON surface.
-func WithAPIKeys(keys *apikey.Store, header string, opts ...KeyOption) Option
-
-type KeyOption func(*keyGuard)
-
-func KeyLimit(n int, per time.Duration) KeyOption // wrong keys per client: 10 a minute; n <= 0: no limit
-func KeyClient(f func(*http.Request) string) KeyOption // who a request is: RemoteAddr's host
-func KeyClock(now func() time.Time) KeyOption     // tests
-
-// KeyFrom is the key a request was admitted with, in the handler's context.
-func KeyFrom(ctx context.Context) (apikey.Key, bool)
-
-var (
-	ErrTooManyKeys    // 429: a client sent too many wrong keys
-	ErrKeyUnavailable // 503: the key store or the permissions couldn't answer
-	ErrNeedsPerson    // 403: a key on a route that asks for a fresh proof
-)
+type Option func(*guard) // (A18) none at present
 ```
 
 Refusals are auth's errors (`ErrNoSession` 401; `ErrNotVerified`,
@@ -693,26 +737,12 @@ permission (and window, A11) at most once per call with
 is too old for isn't admitted, so ui's actions can hide it or ask for the
 proof; the route's own `Check` answers `auth.ErrStale`.
 
-**API keys (A13).** With `WithAPIKeys`, a request to a *permission* route of
-the *JSON* surface that carries the header (`X-API-Key`) is judged as the
-key's, and no other:
-
-1. `keys.Verify`: a wrong, unknown or revoked key is `apikey.ErrInvalid`
-   (401); a store that can't answer is `ErrKeyUnavailable` (503), which a
-   client retries.
-2. `key.Can(ctx, ac, p)` for the route's permission: the key's scopes name
-   it and its owner holds it now, else `auth.ErrForbidden` (403).
-3. A route with a `Within` window is `ErrNeedsPerson` (403): a person
-   proves, a key can't.
-4. `keys.Used`, after the request is admitted; its failure is logged.
-5. The key is in the handler's context (`KeyFrom`): `Check` replaces `*r`
-   with a copy whose context carries it, which `Mount` allows (§11.2).
-
-A key never reaches a session route or a page: the header is ignored there
-and the route answers as it would a request with no session (`ErrNoSession`,
-401), and a key sent to a public route is ignored. A client that sent
-`KeyLimit` wrong keys within the window is `ErrTooManyKeys` (429) before its
-next key is looked at; the limit counts `ErrInvalid` only.
+(A18) authguard admits sessions only. An API key header is ignored: the
+request is judged by its session, so a key with no session is
+`ErrNoSession`. A13's `WithAPIKeys`, `KeyOption`, `KeyLimit`, `KeyClient`,
+`KeyClock`, `KeyFrom`, `ErrTooManyKeys`, `ErrKeyUnavailable`,
+`ErrBothCredentials` and `ErrNeedsPerson` are gone; keys are `keyguard`'s
+(§11.9).
 
 ### 11.5 `openapi`
 
@@ -754,7 +784,7 @@ package handlerstest // import "github.com/epistemer/handlers/handlerstest"
 // ProofAge.
 type Guard struct {
 	Session  bool
-	Granted  map[string]bool
+	Granted  map[handlers.Perm]bool // (A15) keyed by the route's permission value
 	ProofAge time.Duration // (A11) how long ago the last proof was
 }
 
@@ -764,8 +794,17 @@ var (
 	ErrStale     = errors.Key("errors.handlerstest.stale", "the last proof is too old", errors.Forbidden) // (A11)
 )
 
+// Perm returns a handlers.Perm with key, for tests without auth (A15). Each
+// call returns a different value: keep it in a variable.
+func Perm(key string) handlers.Perm
+
 // AssertPublic fails t unless the public routes of routes are exactly keys.
 func AssertPublic(t testing.TB, routes []handlers.Route, keys ...string)
+
+// (A18) SessionGuard and KeyGuard make any guard, the fake included, the
+// kind a generated API Mount asks for.
+type SessionGuard struct{ handlers.Guard } // Callers() handlers.Sessions
+type KeyGuard struct{ handlers.Guard }     // Callers() handlers.Keys
 ```
 
 ### 11.7 Search
@@ -881,6 +920,74 @@ func (f *Flash) Messages(ctx context.Context) iter.Seq2[string, i18n.Ter]
 - ui shows flashes through its own interface of these two methods (neozp
   D4); `*Flash` satisfies it structurally.
 
+### 11.9 `keyguard` (A18)
+
+```go
+package keyguard // import "github.com/epistemer/handlers/keyguard"
+
+// Permissions says whether a key's owner holds a permission now: nil, a
+// refusal (auth.ErrForbidden or another of auth's), or any other error,
+// which the guard answers as ErrUnavailable and never as allowed. The app
+// answers from the owner's own record (a script's rights, a
+// supplier's grants), never from the groups people sign in with.
+type Permissions interface {
+	Check(ctx context.Context, owner auth.UserID, p *access.Perm) error
+}
+
+// New returns a KeyGuard for the key in header (as X-API-Key; not
+// Authorization or Cookie). It panics on a nil store or permissions, a bad
+// header, or an invalid option.
+func New(keys *apikey.Store, perms Permissions, header string, opts ...Option) handlers.KeyGuard
+
+type Option func(*guard)
+
+func Limit(n int, per time.Duration) Option // wrong keys per client: 10 a minute; n <= 0: no limit
+func Client(f func(*http.Request) string) Option // who a request is: RemoteAddr's host
+func Clock(now func() time.Time) Option          // tests
+
+// KeyFrom is the key a request was admitted with, in the handler's context.
+func KeyFrom(ctx context.Context) (apikey.Key, bool)
+
+var (
+	ErrNoKey       // 401: a permission route with no key
+	ErrTooManyKeys // 429: a client sent too many wrong keys
+	ErrUnavailable // 503: the key store or the permissions couldn't answer
+)
+```
+
+`Prepare` accepts public routes and permission routes of the JSON surface
+with a declared permission and no `Within` window, and refuses the rest, so
+a session route, a page or a fresh-proof route can't be mounted on it:
+`keyguard: route "<key>" is a session route: …`, `… is a page: …`,
+`… asks for a fresh proof: …`.
+
+A request to a permission route:
+
+1. Without the header: `ErrNoKey` (401). A session's cookie or bearer token
+   is not read.
+2. `keys.Verify`: a wrong, unknown or revoked key, a blank one or the header
+   twice is `apikey.ErrInvalid` (401); a store that can't answer is
+   `ErrUnavailable` (503), which a client retries. A client that sent
+   `Limit` wrong keys within the window is `ErrTooManyKeys` (429) before its
+   next key is looked at; the limit counts `ErrInvalid` only.
+3. The key is unrevoked, its scopes grant the route's permission, which
+   isn't scoped to a kind, and `perms.Check` says its owner holds it now;
+   else `auth.ErrForbidden` (403).
+4. `keys.Used`, after the request is admitted; its failure is logged.
+5. The key is in the handler's context (`KeyFrom`): `Check` replaces `*r`
+   with a copy whose context carries it (§11.2).
+
+`Admit` admits public routes, and a permission route when the request's
+key may use it, reading the key once; it counts no try and records no use.
+
+`keyguardtest.Run(t, keyguardtest.Store{…})` is the test every
+`Permissions` passes: the held permission allowed; a permission not held,
+an undeclared handle of the same key, an owner who holds nothing and no
+owner refused; with `Unavailable`, an outage is an error that is no
+refusal; with `Revoke`, the same store refuses afterwards (no cached
+answer). It takes over the draft A16 (pull request 49), which tested one store's two
+methods.
+
 ## 12. Behaviour
 
 ### 12.1 The chain
@@ -966,8 +1073,8 @@ No `meta`.
 routes file declares: the key `permission.<key>` in i18n, registered by
 auth. A permission's text is (A7) the text its routes give after the key;
 else its route's text when one route of the declaring package uses it;
-else its key made readable. (A7) Routes that take it from another package
-don't count, and get nothing generated.
+else its key made readable. (A15) Routes that import it from another
+package don't count, and get nothing generated.
 
 ### 13.3 Readable text
 
@@ -1009,9 +1116,8 @@ but not with `==`: it points at the table's copy of the route.
   names (`body` included), values (the four `body` units included) and
   parameter names; hover (`body` shows the byte count, as `20MiB = 20 971 520 bytes`);
   definition for `from`'s key (A9; for `entity` before). It negotiates UTF-8 positions when the client
-  offers them, else UTF-16. Its directive pass has vet's context (the routes
-  package's name, and the committed routes of other packages that take its
-  permissions), read when a file of a handler package is opened or saved
+  offers them, else UTF-16. Its directive pass has vet's context (A15: how many
+  committed routes of other packages import each of its permissions), read when a file of a handler package is opened or saved
   (v0.5.2); it is advisory, and `vet`, the hook and `gen` are the checks.
 - `dev/vscode`: the VS Code extension, a client of `handlers lsp`, with the
   TextMate grammar for directives.
@@ -1042,3 +1148,7 @@ client SDK pipeline; a language server in the Claude Code plugin.
 - **A11** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F52): a route can ask for a fresh proof: `//h:within <duration>` (or `x-within` on the API), carried in `routes/v1` `withinSeconds` and `Route.Within`, checked by `vet` (a window of 1s to 24h in whole seconds; not on a public route). `authguard` turns it into `auth.Within` (A13); `handlerstest.Guard` fakes it with `ProofAge` and `ErrStale`. The design is [ADR 0009](adr/0009-fresh-proof-and-not-yet-links.md). The route's window, not the permission's: routes sharing a permission may differ.
 - **A12** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F37, recurred in every part of I3): `handlers gen` no longer refuses a link to a builder of the package it is about to write, or an import of that package before it exists, which A6 made an error. `gen` writes only the route table, and the builders come after it from the routes generator, so it cannot check the link itself: `vet`, which runs after generation, and the compiler are the check. Every other type error still stops `gen`. Changes A6's refusal; `vet` and the language server keep A6's messages. See ADR 0009.
 - **A13** (2026-12-02, for v0.6.0, decided by epistemer on 2026-12-02, neozp D13; Confab's F56, auth's A33 and `auth/apikey`): `authguard.New` takes options; `WithAPIKeys(keys, header, …)` admits a key on a permission route of the JSON surface (verify, scope and owner, never a session route, a page or a route with a window), `KeyFrom`, a per-client limit on wrong keys, `ErrTooManyKeys`, `ErrKeyUnavailable`, `ErrNeedsPerson`; `Guard.Check` may replace `*r` (§11.2). `authguard` requires auth v0.5.0 and `auth/apikey` v0.1.0. The window of A11 becomes `auth.Within` in the same module.
+- **A14** (2026-12-19, for authguard v0.7.0, Claude, under neozp D19 and epistemer's standing rule to take the default; asked for by an app whose groups are in `auth/accesspg`): `authguard.New` takes a `Permissions` interface, `Can` and `Check(ctx, id, p)`, in place of `*access.Access`, which satisfies it, so existing calls compile unchanged. `auth/accesspg`'s `Pooled` (auth A48) satisfies it too. A key is judged as `apikey.Key.Can` judges it (unrevoked, `Key.Grants(p)`, not a scoped permission, the owner holds it) through `Permissions.Check`; `authguard` requires `auth/apikey` v0.2.0. A typed nil `*access.Access` still panics. `handlers openapi` accepts a security scheme of `type: apiKey, in: header` beside HTTP bearer, since that is what `WithAPIKeys` reads; an API key in a query or a cookie, any other scheme, and an API key on an `x-auth: session` operation are errors. The old message `scheme "<s>" isn't http bearer` becomes `scheme "<s>" is neither http bearer nor an API key in a header`.
+- **A15** (2026-12-16, for v0.9.0 (was v0.8.0 until v0.8.0 shipped A17 on 2026-12-20), decided by epistemer on 2026-12-16): the route table carries the permission itself, not its key. `Route.Permission` is a `handlers.Perm` (`Key() string`), which `*access.Perm` implements, so the root module still doesn't require auth; the routes template writes the generated variable (`PermOrdersManage`), or the variable of a permission declared elsewhere: another routes package's (`apiroutes.PermOrdersRead`) or one business code declares (`shop.CancelOrders`). Importing a permission has one form, `//h:perm <Name> from <package>` (`x-permission: <Name> from <import path>`): an exported `*access.Perm` of a package the handler's file imports, checked by `gen`, `vet` and the language server, so a missing one fails the build of the routes (§4.2). **Breaking:** A7's `<key> from <package>` is retired, with an error that gives the line to write instead; `routes/v1` permissions lose `from` and `alias`, and gain `package.path` and a route's `permissionGo` (`import`, `alias`, `name`); routes packages that import permissions from each other in a circle are an error of the routes generator (they would import each other). `Mount` panics when a route's `Auth` and `Permission` disagree; `authguard` checks the `*access.Perm` by identity and refuses any other value; `handlerstest.Guard.Granted` is keyed by the value, with `handlerstest.Perm` for tests. Every handler still gets its own permission by default, and `perm` and `auth` only change that default: share one, opt out, or use one declared elsewhere. The design is [ADR 0010](adr/0010-typed-route-permissions.md).
+- **A17** (2026-12-20, for v0.8.0, Claude, under neozp D19; found by an app built on neozp): `//h:perm <key> from -` and `x-permission: <key> from -`, a permission declared by Go code outside every routes package, so a routes package whose permissions a business package also declares stopped panicking at start with `access: permission "<k>" declared twice`. **Retired in v0.9.0 by A15** (epistemer, 2026-12-16: "Use one form"): the route imports the business package's variable, `//h:perm PermOrdersRead from <package>`, and the generator declares nothing for it; `from -` fails with that line.
+- **A18** (2026-12-20, for v0.9.0, decided by epistemer on 2026-12-20: "one guard per caller kind"; so that programs that call with a key never reach the permissions staff hold through groups): **Breaking.** A guard admits one kind of caller and says which, `Callers() handlers.Sessions` or `Callers() handlers.Keys` (`handlers.SessionGuard`, `handlers.KeyGuard`, §11.2). `authguard.New` returns a `SessionGuard` and admits sessions only; its `Permissions` is `Can` alone, and A13's API-key half (`WithAPIKeys`, its options, `KeyFrom` and its errors) moves to a new module, `handlers/keyguard` (§11.9), whose `Permissions` is the owner's own record (`Check`) and whose `Prepare` refuses session routes, pages and fresh-proof windows. `keyguard/keyguardtest` takes over A16's draft shared store test. `handlers openapi` decides a document's callers from its operations' schemes and refuses a document that mixes them (§7.2, §7.4); `routes/v1` carries it as `callers`, required on `json` (§8); the generated `Mount` asks for a `SessionGuard` or a `KeyGuard`, so a document that lists keys can't be mounted on authguard and the reverse doesn't compile (§10.3). This settles A14's open point: the spec's security list now decides which guard serves a route, at build time. Pages keep `handlers.Guard`. `handlerstest.SessionGuard` and `KeyGuard` wrap any guard for tests.

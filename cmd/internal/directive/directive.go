@@ -53,15 +53,23 @@ type Param struct {
 
 // Route describes a validated handler method and its directives.
 type Route struct {
-	Handler      string // method name
-	Key          string
-	Method       string
-	Path         string
-	Desc         string
-	Auth         string // "", "public", "session", "unverified"
-	Perm         string // "" when not given
-	PermText     string // "" when not given
-	PermFrom     string // "" when not given
+	Handler  string // method name
+	Key      string
+	Method   string
+	Path     string
+	Desc     string
+	Auth     string // "", "public", "session", "unverified"
+	Perm     string // "" when not given
+	PermText string // "" when not given
+	// PermName and PermFrom are an imported permission, "h:perm <Name>
+	// from <package>" (A15): the exported variable and the name the
+	// handler's file imports its package by. Types resolves PermFrom into
+	// PermImport and PermPkgName; all "" when not given.
+	PermName     string
+	PermFrom     string
+	PermImport   string
+	PermPkgName  string
+	PermPos      token.Position // the h:perm line; zero when not given
 	View, Search bool
 	MaxBody      int64          // bytes; 0 when not given
 	Within       time.Duration  // h:within (A11); 0 when not given
@@ -134,50 +142,123 @@ func ParseWithin(s, prefix string) (time.Duration, string) {
 }
 
 // PermValue holds the parsed parts of a perm or x-permission directive.
+// Either Key is set (a permission this package declares, with an optional
+// Text) or Name and From are (A15: a permission declared elsewhere, imported
+// by its Go variable).
 type PermValue struct {
 	Key  string
 	Text string
+	// Name is the exported variable of an imported permission, and From
+	// its package: for h:perm the name the handler's file imports it by,
+	// for x-permission its import path.
+	Name string
 	From string
 }
+
+// goRefPattern is the retired Go form, <package>.<Name>. A key can't match
+// it, since a key's segments don't start with a capital letter.
+var goRefPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.[A-Z][A-Za-z0-9_]*$`)
+
+// isExportedName reports whether s is an exported Go identifier.
+func isExportedName(s string) bool {
+	return token.IsIdentifier(s) && token.IsExported(s)
+}
+
+// isPackageName reports whether s can name an imported package in a file.
+func isPackageName(s string) bool {
+	return token.IsIdentifier(s) && !token.IsKeyword(s) && s != "_"
+}
+
+// importPathPattern is a loose Go import path: slash-separated elements of
+// letters, digits and the punctuation module paths allow.
+var importPathPattern = regexp.MustCompile(`^[A-Za-z0-9_.~+-]+(/[A-Za-z0-9_.~+-]+)*$`)
 
 // ParsePerm parses s according to the grammar:
 //
 //	<key>
 //	<key> <text>
-//	<key> from <package>
+//	<Name> from <package>
 //
-// prefix is "h:perm" or "x-permission".
-// If invalid, it returns a non-empty diagnostic message.
+// The last form imports a permission declared elsewhere by its exported Go
+// variable (A15). For h:perm, <package> is the name the handler's file
+// imports the package by; for x-permission, which has no imports, it is the
+// package's import path. prefix is "h:perm" or "x-permission". If invalid,
+// it returns a non-empty diagnostic message.
 func ParsePerm(s, prefix string) (PermValue, string) {
 	s = strings.TrimSpace(s)
+	head := prefix + ":"
+	if prefix != "h:perm" {
+		head = prefix
+	}
 	if s == "" {
-		if prefix == "h:perm" {
-			return PermValue{}, fmt.Sprintf("%s: %q is not a key", prefix, "")
-		}
-		return PermValue{}, fmt.Sprintf("%s %q is not a key", prefix, "")
+		return PermValue{}, fmt.Sprintf("%s %q is not a key", head, "")
 	}
 	fields := strings.Fields(s)
-	key := fields[0]
-	if !IsValidKey(key) {
+	first := fields[0]
+	pkgWord := "<package>"
+	if prefix != "h:perm" {
+		pkgWord = "<import path>"
+	}
+
+	// The retired forms, with the line to write instead.
+	if goRefPattern.MatchString(first) {
+		qual, name, _ := strings.Cut(first, ".")
 		if prefix == "h:perm" {
-			return PermValue{}, fmt.Sprintf("%s: %q is not a key", prefix, key)
+			return PermValue{}, fmt.Sprintf("h:perm %s: write \"h:perm %s from %s\"", first, name, qual)
 		}
-		return PermValue{}, fmt.Sprintf("%s %q is not a key", prefix, key)
+		return PermValue{}, fmt.Sprintf("%s %s: write \"%s from %s\"", prefix, first, name, pkgWord)
+	}
+	if IsValidKey(first) && len(fields) > 1 && fields[1] == "from" {
+		pkg := pkgWord
+		if len(fields) == 3 {
+			pkg = fields[2]
+		}
+		if pkg == "-" {
+			// v0.8.0's "from -" (A17) named a key declared outside the routes
+			// packages; the typed import replaces it (one form, v0.9.0).
+			if prefix == "h:perm" {
+				return PermValue{}, fmt.Sprintf("h:perm %s from -: import the permission by the Go variable that declares it: write \"h:perm %s from <package>\", with the package that declares it", first, permGoName(first))
+			}
+			return PermValue{}, fmt.Sprintf("%s %s from -: import the permission by the Go variable that declares it: write \"%s from <import path>\", with the package that declares it", prefix, first, permGoName(first))
+		}
+		if prefix == "h:perm" {
+			return PermValue{}, fmt.Sprintf("h:perm %s from %s: import the permission by its Go variable: write \"h:perm %s from %s\"", first, pkg, permGoName(first), pkg)
+		}
+		return PermValue{}, fmt.Sprintf("%s %s from %s: import the permission by its Go variable: write \"%s from %s\"", prefix, first, pkg, permGoName(first), pkgWord)
+	}
+
+	if isExportedName(first) {
+		line := first + " from " + pkgWord
+		if prefix == "h:perm" {
+			line = "h:perm " + line
+		}
+		switch {
+		case len(fields) == 1 || fields[1] != "from":
+			return PermValue{}, fmt.Sprintf("%s %q is not a key; to import a permission, write %q", head, first, line)
+		case len(fields) == 2:
+			return PermValue{}, fmt.Sprintf("%s %s from: write %q", prefix, first, line)
+		case len(fields) > 3:
+			return PermValue{}, fmt.Sprintf("%s %s: write %q, with nothing after", prefix, first, line)
+		}
+		from := fields[2]
+		if prefix == "h:perm" {
+			if !isPackageName(from) {
+				return PermValue{}, fmt.Sprintf("h:perm %s from %s: %q is not a package name", first, from, from)
+			}
+		} else if !importPathPattern.MatchString(from) {
+			return PermValue{}, fmt.Sprintf("%s %s from %s: %q is not an import path", prefix, first, from, from)
+		}
+		return PermValue{Name: first, From: from}, ""
+	}
+
+	if !IsValidKey(first) {
+		return PermValue{}, fmt.Sprintf("%s %q is not a key", head, first)
 	}
 	if len(fields) == 1 {
-		return PermValue{Key: key}, ""
+		return PermValue{Key: first}, ""
 	}
-	if fields[1] == "from" {
-		if len(fields) != 3 || !token.IsIdentifier(fields[2]) || token.IsKeyword(fields[2]) || fields[2] == "_" {
-			if prefix == "h:perm" {
-				return PermValue{}, fmt.Sprintf(`%s: write "h:perm %s from <package>", with nothing after`, prefix, key)
-			}
-			return PermValue{}, fmt.Sprintf(`%s: write "%s from <package>", with nothing after`, prefix, key)
-		}
-		return PermValue{Key: key, From: fields[2]}, ""
-	}
-	text := strings.TrimSpace(s[len(key):])
-	return PermValue{Key: key, Text: text}, ""
+	text := strings.TrimSpace(s[len(first):])
+	return PermValue{Key: first, Text: text}, ""
 }
 
 // IsValidKey reports whether s matches the routes/v1 key grammar.

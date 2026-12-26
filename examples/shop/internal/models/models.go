@@ -7,6 +7,8 @@ package models
 import (
 	"database/sql/driver"
 	"fmt"
+
+	"github.com/shopspring/decimal"
 )
 
 type OrderStatus string
@@ -66,10 +68,20 @@ func AllOrderStatusValues() []OrderStatus {
 type ShopOrder struct {
 	// ID
 	ID int64
+	// Number
+	Number string
 	// Status
 	Status OrderStatus
 	// Total
-	Total string
+	Total decimal.Decimal
+}
+
+type ShopOrderView struct {
+	// ID
+	ID     int64
+	Number string
+	Status OrderStatus
+	Total  decimal.Decimal
 }
 
 // Product
@@ -81,5 +93,14 @@ type ShopProduct struct {
 	// Name
 	Name string
 	// Price
-	Price string
+	Price decimal.Decimal
+}
+
+type ShopProductView struct {
+	// ID
+	ID int64
+	// SKU
+	Sku   string
+	Name  string
+	Price decimal.Decimal
 }
