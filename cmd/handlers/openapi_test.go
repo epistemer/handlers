@@ -145,6 +145,10 @@ func TestOpenAPI72Rows(t *testing.T) {
 		{"dup_go_name.yaml", `POST /orders: operationId "GetOrder" gives the Go name GetOrder, also from GET /orders`},
 		{"field_go_name.yaml", `POST /orders: fields "userId" and "user_id" (at GET /orders) both give the Go name FieldUserId: set x-go-name on one`},
 		{"field_no_go_name.yaml", `GET /orders: field "$" gives no Go name: set x-go-name on it`},
+		{"field_nested_no_go_name.yaml", `POST /orders: field "meta.$" gives no Go name: set x-go-name on it`},
+		{"field_parent_no_go_name.yaml", `POST /orders: field "$" gives no Go name: set x-go-name on it`},
+		{"field_go_name_not_text.yaml", `POST /orders: field "phone": x-go-name must be a string`},
+		{"field_no_name.yaml", `POST /orders: a field has no name`},
 		{"field_op_name.yaml", `GET /agents: FieldAgent is also the constant of field "agent"`},
 		{"reserved_op_name.yaml", `GET /routes: Routes is a name the generated package declares`},
 		{"perm_go_name.yaml", `GET /orders/all: keys "orders.readAll" and "orders.read_all" both give the Go name PermOrdersReadAll`},
@@ -211,6 +215,9 @@ func TestOpenAPI72Rows(t *testing.T) {
 			wantLine := tc.spec + ": " + tc.want
 			if !strings.Contains(stdout, wantLine) {
 				t.Errorf("stdout = %q, want line %q", stdout, wantLine)
+			}
+			if strings.HasPrefix(tc.spec, "field_") && strings.Count(stdout, "\n") != 1 {
+				t.Errorf("stdout = %q, want one line for one fault", stdout)
 			}
 			if _, err := os.Stat(filepath.Join(tmpMod, "out")); !os.IsNotExist(err) {
 				t.Fatalf("error run wrote output dir")

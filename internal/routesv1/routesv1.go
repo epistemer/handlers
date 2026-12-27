@@ -279,13 +279,13 @@ func checkFields(obj map[string]any, surface string, add func(loc, msg string)) 
 	if !ok {
 		return nil
 	}
+	if surface == "html" {
+		add("fields", "must be absent when surface is html")
+		return nil
+	}
 	items, ok := raw.([]any)
 	if !ok {
 		add("fields", "must be an array")
-		return nil
-	}
-	if surface == "html" {
-		add("fields", "must be absent when surface is html")
 		return nil
 	}
 	seen := make(map[string]string)

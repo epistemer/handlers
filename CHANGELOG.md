@@ -13,8 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `FieldPhone`, `FieldDevice_Id` for the nested `device.id`,
   `HeaderIdempotencyKey`. A refusal that names a field by its constant can't
   name one that the document hasn't. `x-go-name` on a parameter or a body's
-  property sets the name. A document where two fields give one Go name is
-  refused with both places. Raise `cmd` and `openapi` together.
+  property sets the name; on a schema of `components` it names that schema's
+  type and no property. A document where two fields give one Go name is
+  refused with both places. Raise `handlers`, `cmd` and `openapi`
+  together: the root module's `routes` generator writes the constants.
 
 ### Changed
 - `examples/shop` declares its admin pages on ui (tables over models'

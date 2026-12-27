@@ -295,6 +295,7 @@ wrong name fails the build, not code review. With handlers:
 |---|---|---|
 | A link, redirect, `hx-get`, form action | `adminroutes.Order(id)` (a `handlers.Link`) | `"/admin/orders/" + id`, `fmt.Sprintf` of a path |
 | A permission check in app code | `a.Check(ctx, ac.Can(adminroutes.PermOrdersRefund))` | `access.Lookup("orders.refund")` |
+| The field that an API's refusal names | `string(apiroutes.FieldPhone)` | `"phone"` |
 | A grant, an API key's scopes | `ac.Grant(ctx, g, adminroutes.PermOrdersManage)`, `[]string{apiroutes.PermOrdersRead.Key()}` | `"orders.manage"` |
 | A route's or parameter's label | `adminroutes.L10nOrder`, `adminroutes.L10nOrderId` | `i18n.Key("route.orders.detail", …)` |
 | "Is this the orders page?" | `rt.Key == adminroutes.Orders().Route().Key` | `rt.Key == "orders.list"` |
@@ -509,7 +510,8 @@ path parameters is refused.
   elements are under the array's name. Name a refusal's field by its constant, never by a
   string. `x-go-name` on a parameter or property sets the name, which two fields of one Go
   name need (`fields "<a>" and "<b>" (at …) both give the Go name …: set x-go-name on one`).
-  From the releases after `cmd/v0.9.0` and `openapi/v0.9.0`: raise both together.
+  On a schema of `components` it names the type and no property. From the releases after
+  `v0.9.0`: raise `handlers`, `cmd` and `openapi` together.
 - Run `oapi-codegen` (e.g. via `go:generate`) with `std-http-server: true`,
   `strict-server: true`, `models: true`, `embedded-spec: true` (`GetSpec()`):
 

@@ -12,6 +12,20 @@
   "prefix": "",
   "routes": [
     {
+      "key": "get_cart",
+      "method": "GET",
+      "pattern": "/carts",
+      "name": "GetCart",
+      "var": "L10nGetCart",
+      "text": "Get Cart",
+      "auth": "permission",
+      "view": false,
+      "search": false,
+      "params": [],
+      "permission": "get_cart",
+      "operation": "getCart"
+    },
+    {
       "key": "get_order",
       "method": "GET",
       "pattern": "/orders/{orderId}",
@@ -64,6 +78,12 @@
   ],
   "permissions": [
     {
+      "key": "get_cart",
+      "var": "PermGetCart",
+      "text": "Get Cart",
+      "level": "verified"
+    },
+    {
       "key": "get_order",
       "var": "PermGetOrder",
       "text": "Get Order",
@@ -84,6 +104,18 @@
     {
       "var": "Field2ndLine",
       "path": "2nd_line"
+    },
+    {
+      "var": "FieldBilling",
+      "path": "billing"
+    },
+    {
+      "var": "FieldBilling_City",
+      "path": "billing.city"
+    },
+    {
+      "var": "FieldBilling_Note",
+      "path": "billing.note"
     },
     {
       "var": "FieldCreatedAfter",
@@ -118,6 +150,10 @@
       "path": "orderId"
     },
     {
+      "var": "FieldPage",
+      "path": "$"
+    },
+    {
       "var": "FieldReceipt",
       "path": "receipt"
     },
@@ -132,6 +168,10 @@
     {
       "var": "FieldShipping_Note",
       "path": "shipping.note"
+    },
+    {
+      "var": "FieldVoucher",
+      "path": "coupon"
     },
     {
       "var": "HeaderIdempotencyKey",

@@ -29,6 +29,16 @@ paths:
                 idempotencyKey: {type: string}
                 receipt: {type: string, format: binary}
       responses: {"204": {description: ok}}
+  /carts:
+    parameters:
+      - {name: "$", in: query, schema: {type: string}}
+      - {name: coupon, in: query, schema: {type: string}}
+    get:
+      operationId: getCart
+      parameters:
+        - {name: "$", in: query, x-go-name: Page, schema: {type: string}}
+        - {name: coupon, in: query, x-go-name: Voucher, schema: {type: string}}
+      responses: {"200": {description: ok}}
 components:
   securitySchemes:
     bearer: {type: http, scheme: bearer}
@@ -36,11 +46,13 @@ components:
     Order:
       allOf:
         - $ref: "#/components/schemas/Stamped"
+        - $ref: "#/components/schemas/Seen"
         - type: object
           properties:
             note: {type: string}
             2nd_line: {type: string}
             shipping: {$ref: "#/components/schemas/Address"}
+            billing: {$ref: "#/components/schemas/Address"}
             lines:
               type: array
               items:
@@ -52,7 +64,13 @@ components:
       type: object
       properties:
         createdAt: {type: string, readOnly: true}
+    Seen:
+      readOnly: true
+      type: object
+      properties:
+        seenAt: {type: string}
     Address:
+      x-go-name: PostalAddress
       type: object
       properties:
         city: {type: string}

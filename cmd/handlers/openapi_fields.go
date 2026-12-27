@@ -37,12 +37,17 @@ func newSpecFields(addErr func(loc, msg string)) *specFields {
 
 // operation adds what one operation reads.
 func (f *specFields) operation(loc string, pi *openapi3.PathItem, op *openapi3.Operation) {
+	// An operation's parameter stands in the place of the path's with the same
+	// name and place.
+	params := map[[2]string]*openapi3.ParameterRef{}
 	for _, ref := range slices.Concat(pi.Parameters, op.Parameters) {
-		if ref == nil || ref.Value == nil || fieldPrefixes[ref.Value.In] == "" {
-			continue
+		if ref != nil && ref.Value != nil && fieldPrefixes[ref.Value.In] != "" {
+			params[[2]string{ref.Value.In, ref.Value.Name}] = ref
 		}
-		p := ref.Value
-		f.add(loc, fieldPrefixes[p.In], p.Name, goFieldName(p.Name, ref.Extensions, p.Extensions))
+	}
+	for _, at := range slices.SortedFunc(maps.Keys(params), func(a, b [2]string) int { return slices.Compare(a[:], b[:]) }) {
+		p := params[at].Value
+		f.add(loc, fieldPrefixes[p.In], "", "", p.Name, params[at].Extensions, p.Extensions)
 	}
 	if op.RequestBody == nil || op.RequestBody.Value == nil {
 		return
@@ -61,7 +66,7 @@ func (f *specFields) operation(loc string, pi *openapi3.PathItem, op *openapi3.O
 // that only answers have (readOnly) isn't sent. in holds the schemas around this
 // one, where a schema that holds itself stops.
 func (f *specFields) properties(loc string, ref *openapi3.SchemaRef, path, goPath string, in []*openapi3.Schema) {
-	if ref == nil || ref.Value == nil || slices.Contains(in, ref.Value) {
+	if ref == nil || ref.Value == nil || ref.Value.ReadOnly || slices.Contains(in, ref.Value) {
 		return
 	}
 	s := ref.Value
@@ -71,12 +76,14 @@ func (f *specFields) properties(loc string, ref *openapi3.SchemaRef, path, goPat
 		if p == nil || p.Value == nil || p.Value.ReadOnly {
 			continue
 		}
-		at, goAt := name, goFieldName(name, p.Extensions, p.Value.Extensions)
-		if path != "" {
-			at, goAt = path+"."+name, goPath+"_"+goAt
+		extensions := []map[string]any{p.Extensions}
+		if p.Ref == "" {
+			// A named schema's x-go-name is its type's, not this property's.
+			extensions = append(extensions, p.Value.Extensions)
 		}
-		f.add(loc, "Field", at, goAt)
-		f.properties(loc, p, at, goAt, in)
+		if at, goAt, ok := f.add(loc, "Field", path, goPath, name, extensions...); ok {
+			f.properties(loc, p, at, goAt, in)
+		}
 	}
 	f.properties(loc, s.Items, path, goPath, in)
 	for _, part := range slices.Concat(s.AllOf, s.AnyOf, s.OneOf) {
@@ -84,17 +91,42 @@ func (f *specFields) properties(loc string, ref *openapi3.SchemaRef, path, goPat
 	}
 }
 
-func (f *specFields) add(loc, prefix, path, goName string) {
-	name := prefix + goName
-	if goName == "" || !isGoIdentifier(name) {
-		f.addErr(loc, fmt.Sprintf("field %q gives no Go name: set x-go-name on it", path))
-		return
+// add adds the field called name under the one at path, whose Go name is
+// goPath, or a field of the request itself where path is empty. It returns the
+// field's own path and Go name; ok is false when it has none, and was reported.
+func (f *specFields) add(loc, prefix, path, goPath, name string, extensions ...map[string]any) (at, goAt string, ok bool) {
+	at = name
+	if path != "" {
+		at = path + "." + name
 	}
-	if prev, ok := f.byVar[name]; ok && prev.path != path {
-		f.addErr(loc, fmt.Sprintf("fields %q and %q (at %s) both give the Go name %s: set x-go-name on one", path, prev.path, prev.loc, name))
-	} else if !ok {
-		f.byVar[name] = specField{path: path, loc: loc}
+	if name == "" {
+		msg := "a field has no name"
+		if path != "" {
+			msg = fmt.Sprintf("field %q holds one with no name", path)
+		}
+		f.addErr(loc, msg)
+		return "", "", false
 	}
+	goAt, ok = goFieldName(name, extensions...)
+	if !ok {
+		f.addErr(loc, fmt.Sprintf("field %q: x-go-name must be a string", at))
+		return "", "", false
+	}
+	own := goAt
+	if path != "" {
+		goAt = goPath + "_" + goAt
+	}
+	v := prefix + goAt
+	if own == "" || !isGoIdentifier(v) {
+		f.addErr(loc, fmt.Sprintf("field %q gives no Go name: set x-go-name on it", at))
+		return "", "", false
+	}
+	if prev, taken := f.byVar[v]; taken && prev.path != at {
+		f.addErr(loc, fmt.Sprintf("fields %q and %q (at %s) both give the Go name %s: set x-go-name on one", at, prev.path, prev.loc, v))
+	} else if !taken {
+		f.byVar[v] = specField{path: at, loc: loc}
+	}
+	return at, goAt, true
 }
 
 func (f *specFields) docs() []fieldDoc {
@@ -106,16 +138,18 @@ func (f *specFields) docs() []fieldDoc {
 }
 
 // goFieldName is a field's Go name: x-go-name, which oapi-codegen reads too, else
-// the name's words, each with its first letter upper-cased.
-func goFieldName(name string, extensions ...map[string]any) string {
+// the name's words, each with its first letter upper-cased. ok is false for an
+// x-go-name that isn't text.
+func goFieldName(name string, extensions ...map[string]any) (goName string, ok bool) {
 	for _, e := range extensions {
-		if s, ok := e["x-go-name"].(string); ok {
-			return upperFirst(s)
+		if v, has := e["x-go-name"]; has {
+			s, ok := v.(string)
+			return upperFirst(s), ok
 		}
 	}
 	var b strings.Builder
 	for word := range strings.FieldsFuncSeq(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 		b.WriteString(upperFirst(word))
 	}
-	return b.String()
+	return b.String(), true
 }
