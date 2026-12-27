@@ -27,7 +27,8 @@ taken for you, what's next, and what's waiting on you.
   two replaced parameters, and four error cases say one line for one fault.
 - **Also from the review:** `x-go-name` that isn't text, and a field with no name,
   are reported; a schema that only answers have names nothing inside `allOf`.
-- **Next:** a second look, then the release as above.
+- **Next:** `v0.10.0` is tagged. `openapi` and `cmd` require it now and get their
+  tags `v0.10.0`; `authguard` and `keyguard` have no change and stay.
 
 ## 2026-12-25 - A constant for each request field of an API (A19)
 

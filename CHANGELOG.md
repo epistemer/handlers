@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v0.10.0] - 2026-12-27
 
+`openapi/v0.10.0` and `cmd/v0.10.0` go with it. `authguard` and `keyguard` have no
+change and stay at `v0.9.0` and `v0.1.1`.
+
 ### Added
 - **A19:** `handlers openapi` writes a constant for each name that a request
   of the document sends a value under, of the new type `openapi.Field`:
