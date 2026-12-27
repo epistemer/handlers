@@ -50,7 +50,7 @@ var (
 // is nil (holds it), auth.ErrForbidden or another of auth's refusals (doesn't),
 // or any other error (can't say now, which the guard answers as
 // ErrUnavailable and never as allowed). An app answers from the owner's own
-// record: a device's rights, a partner's grants. keyguardtest.Run is the
+// record: a script's rights, a supplier's grants. keyguardtest.Run is the
 // test every implementation must pass.
 type Permissions interface {
 	Check(ctx context.Context, owner auth.UserID, p *access.Perm) error
