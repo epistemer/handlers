@@ -26,6 +26,9 @@ the JSON path: `domain`, `package.name`, `routes[2].params[0].kind`,
   are keys has no route with auth "session" and no `withinSeconds`: a key
   reaches only public and permission routes, and can't prove a person was
   present.
+- (A19) `fields`: optional array, absent when surface is html: the names that requests of the
+  API send values under. Each requires `var`, a Go identifier starting with `Field`, `Header`
+  or `Cookie`, unique in the array, and `path`, non-empty.
 - `prefix`: "" or starts with "/" and doesn't end with "/", no "//", no "{".
 - `routes`: array of route objects (may be empty). `permissions`: array (may be empty).
 
@@ -78,7 +81,7 @@ Permission: a permission the document declares. Required key, `var` (a Go identi
 10. Fail closed: an unknown auth, surface, parse, kind or level is an error, never a default.
 11. A route's `name` becomes a package-level identifier of the generated package, so it
     is none of the names that package declares (`Handler`, `Register`, `Mount`, `Routes`,
-    `ByKey`, `Prefix`, `L10n`) and no `var` of the document: `routes[0].name: "Register" is also a name the
+    `ByKey`, `Prefix`, `L10n`) and no `var` of the document, a field's (A19) included: `routes[0].name: "Register" is also a name the
     generated package declares`, `routes[0].name: "PermOrdersManage" is also permissions[0].var`.
 
 12. An `alias` names one import path, and an import path has one alias, among the params'

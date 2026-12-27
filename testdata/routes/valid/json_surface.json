@@ -8,6 +8,11 @@
   },
   "surface": "json",
   "callers": "sessions",
+  "fields": [
+    {"var": "FieldDevice_Id", "path": "device.id"},
+    {"var": "FieldPhone", "path": "phone"},
+    {"var": "HeaderIdempotencyKey", "path": "Idempotency-Key"}
+  ],
   "prefix": "/api/v1",
   "routes": [
     {

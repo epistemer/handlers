@@ -3,6 +3,48 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-27 - The names of request fields, from their review (A19)
+
+- **Found by the review of A19 (#67),** each proved with a failing case, then
+  fixed. None was released:
+  - a property that is a `$ref` took its Go name from the schema's `x-go-name`,
+    which names the schema's type: two addresses in one body were one name, and
+    the document was refused;
+  - a parameter of a path was named beside the operation's own that replaces it;
+  - a nested property without a Go name got a constant that ends in an underscore.
+- **The release plan was wrong too:** it named `cmd` and `openapi`, and the
+  constants are written by the root module's `routes` generator. An app that
+  raised those two would have had no constant at all.
+- **How they got in:** the walk reads each schema where its reference leads, and
+  kin-openapi gives the schema's extensions there as if they were the property's.
+  `checkOpenAPIPathParams` knew the rule on parameters already, and the new code
+  didn't ask it. The empty name was looked for after the parent's was joined on.
+- **Why nothing caught them:** the golden document had one property of each named
+  schema, none with an `x-go-name`, and no parameter that is replaced. The case
+  without a name was a parameter, which has no parent. The release plan was
+  written from the diff's `go.mod` files, and none of them changes.
+- **Now:** `testdata/openapi/fields` has two properties of one named schema and
+  two replaced parameters, and four error cases say one line for one fault.
+- **Also from the review:** `x-go-name` that isn't text, and a field with no name,
+  are reported; a schema that only answers have names nothing inside `allOf`.
+- **Next:** a second look, then the release as above.
+
+## 2026-12-25 - A constant for each request field of an API (A19)
+
+- Why: an app names a field by hand where its API refuses a value, and nothing says when the document hasn't it.
+- **Landed:** `handlers openapi` writes the document's request fields into
+  `routes/v1`, and the routes package has a constant for each, of
+  `openapi.Field`.
+- **Decided for you:** one constant for a name in the whole document, not one
+  an operation, since a refusal is often written where several operations
+  meet. Headers have their own prefix, since a document can have
+  `Idempotency-Key` and, in a body, `idempotencyKey`. A nested name is
+  joined with an underscore, since it can have `device.id` and `deviceId`.
+  The first draft joined them without one, and a try on an app's own
+  document showed that.
+- **Next:** release `v0.10.0`, then `openapi/v0.10.0` and `cmd/v0.10.0`, which
+  require it, once another model has read it.
+
 ## 2026-12-23 - The skill names keyguard v0.1.1
 
 - The skill's two lines on releases said `keyguard/v0.1.0`, and its limiter

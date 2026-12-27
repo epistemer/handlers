@@ -1,0 +1,26 @@
+openapi: 3.0.3
+info: {title: Test, version: 1.0.0}
+security: [{bearerAuth: []}]
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      parameters: [{name: user_id, in: query, schema: {type: string}}]
+      responses: {"200": {description: ok}}
+    post:
+      operationId: addOrder
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {userId: {type: string}}}
+      responses: {"201": {description: created}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}

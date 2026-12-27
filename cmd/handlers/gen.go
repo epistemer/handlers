@@ -28,6 +28,13 @@ type routesDoc struct {
 	Prefix      string     `json:"prefix"`
 	Routes      []routeDoc `json:"routes"`
 	Permissions []permDoc  `json:"permissions"`
+	Fields      []fieldDoc `json:"fields,omitempty"` // A19: json only
+}
+
+// fieldDoc is a name that requests of the API send a value under (A19).
+type fieldDoc struct {
+	Var  string `json:"var"`
+	Path string `json:"path"`
 }
 
 type packageDoc struct {

@@ -189,6 +189,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 
 	var ops []*openAPIOpInfo
 	callers := &docCallers{}
+	fields := newSpecFields(addErr)
 
 	// x-within belongs on an operation. On the document or a path it would
 	// be ignored, and an ignored freshness requirement is a silent downgrade.
@@ -215,6 +216,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 				}
 
 				checkErrorResponses(loc, op, errSchemaRef, addErr)
+				fields.operation(loc, pathItem, op)
 
 				wildcards, pathOK := checkOpenAPIPathSegments(loc, pathStr, addErr)
 				params := checkOpenAPIPathParams(loc, pathStr, pathItem, op, wildcards, pathOK, addErr)
@@ -418,6 +420,9 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 		if pk, ok := permVars[info.goName]; ok {
 			addErr(info.loc, fmt.Sprintf("%s is also the variable of permission %s", info.goName, pk))
 		}
+		if f, ok := fields.byVar[info.goName]; ok {
+			addErr(info.loc, fmt.Sprintf("%s is also the constant of field %q", info.goName, f.path))
+		}
 	}
 
 	for _, info := range ops {
@@ -472,6 +477,7 @@ func analyzeOpenAPI(spec *openapi3.T, sourceRel, pkgName, outRel, keyPrefix stri
 		Prefix:      prefix,
 		Routes:      routes,
 		Permissions: pb.docs(),
+		Fields:      fields.docs(),
 	}
 
 	return doc, diags
