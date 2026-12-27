@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.10.0] - 2026-12-27
+
 ### Added
 - **A19:** `handlers openapi` writes a constant for each name that a request
   of the document sends a value under, of the new type `openapi.Field`:
