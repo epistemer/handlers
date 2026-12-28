@@ -1,8 +1,49 @@
 import * as assert from 'assert';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { systemProbe } from '../resolve';
+
+type HandlersAPI = { state(): 'running' | 'off'; settled(): Promise<void> };
+
+async function api(): Promise<HandlersAPI> {
+	const ext = vscode.extensions.getExtension<HandlersAPI>('epistemer.handlers');
+	assert.ok(ext, 'expected the handlers extension');
+	return ext.isActive ? ext.exports : await ext.activate();
+}
 
 suite('handlers Extension Test Suite', () => {
+	// The test instance keeps its user data between runs: start from, and
+	// leave, the default setting.
+	const clear = () =>
+		vscode.workspace.getConfiguration('handlers').update('command', undefined, vscode.ConfigurationTarget.Global);
+	suiteSetup(async () => {
+		await clear();
+		await (await api()).settled();
+	});
+	suiteTeardown(clear);
+
+	// Runs first, on default settings: the fixture's go.mod has no handlers
+	// tool, so the extension must stay off instead of crashing in a loop.
+	test('stays off, without errors, where the module has no handlers tool', async function () {
+		this.timeout(30000);
+		if (systemProbe.handlersOnPath()) {
+			this.skip(); // handlers on PATH would rightly start the server.
+		}
+		const folders = vscode.workspace.workspaceFolders;
+		assert.ok(folders && folders.length > 0, 'expected test-fixture workspace folder');
+		const doc = await vscode.workspace.openTextDocument(
+			vscode.Uri.file(path.join(folders[0].uri.fsPath, 'handlers.go'))
+		);
+		await vscode.window.showTextDocument(doc);
+		const handlers = await api();
+		await handlers.settled();
+		assert.strictEqual(handlers.state(), 'off');
+		assert.deepStrictEqual(
+			vscode.languages.getDiagnostics(doc.uri).filter((d) => d.source === 'handlers'),
+			[]
+		);
+	});
+
 	test('reports duplicate key diagnostic from handlers lsp', async function () {
 		this.timeout(30000);
 

@@ -24,10 +24,20 @@ change and stay at `v0.9.0` and `v0.1.1`.
   together: the root module's `routes` generator writes the constants.
 
 ### Changed
+
 - `examples/shop` declares its admin pages on ui (tables over models'
   generated columns, forms and actions) and holds no HTML. It was written with
   `html/template` strings, which readers copied. The README and the skill say
   what to copy for a page. No package changes.
+
+### Fixed
+
+- The VS Code extension (`dev/vscode`, 0.2.0) no longer crash-loops in a Go
+  workspace whose module doesn't declare the handlers tool. It starts the
+  server for a Go file's own module: `go tool handlers lsp` there when its
+  `go.mod` declares the tool, else `handlers` on PATH, else it stays off with
+  one line in its output channel. `from` and `label` stay highlighted as
+  keywords while a directive line is still being typed.
 
 ## [keyguard/v0.1.1] - 2026-12-21
 - **Fixed:** the wrong-key limiter keeps a client's keys in flight across

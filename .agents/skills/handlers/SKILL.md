@@ -600,7 +600,8 @@ link. ui's `ui/palette` does all of this for a command palette.
 - `dev/vscode`: VS Code client for `handlers lsp` + TextMate grammar (`from`
   and `label` as keywords). It starts the server for a Go file's own module:
   `go tool handlers lsp` when that `go.mod` declares the tool, else `handlers`
-  on PATH, else it stays off with one line in its output channel.
+  on PATH, else it stays off with one line in its output channel (0.2.0;
+  0.1.0 ran the default in the first workspace folder and crash-looped).
 - `dev/claude-plugin`: `PostToolUse` hook (`handlers vet -hook`) + this skill
   (`handlers@epistemer-handlers`).
 - `dev/gemini-extension`: `AfterTool` hook (`handlers vet -hook`) + `GEMINI.md`.
