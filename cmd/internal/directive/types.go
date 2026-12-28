@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -567,8 +568,9 @@ type typesOptions struct{ notYet bool }
 // its table. Every other error is reported as before.
 func NotYet() TypesOption { return func(o *typesOptions) { o.notYet = true } }
 
-// splitRouteErrors splits lpkg's errors into those A6 reports as a missing
-// builder or routes package, and the rest.
+// splitRouteErrors splits lpkg's errors into those that go once the routes
+// package is written again (a missing builder or package, which A6 reports, and
+// what an older one doesn't fit), and the rest.
 func splitRouteErrors(lpkg *packages.Package, dir, out string) (notYet, rest []packages.Error) {
 	// go list reports each error twice, once with a position and once as
 	// text with a position relative to dir; classify both against an
@@ -586,7 +588,7 @@ func splitRouteErrors(lpkg *packages.Package, dir, out string) (notYet, rest []p
 	return notYet, rest
 }
 
-// routeOnly reports whether e is entirely about a link A6 names. An error
+// routeOnly reports whether e is entirely about such a thing. An error
 // without a position is the compiler's text for several errors; it counts
 // only when each of its lines does, so a real error bundled with a missing
 // builder isn't passed over with it.
@@ -595,7 +597,7 @@ func routeOnly(lpkg *packages.Package, e packages.Error, dir, out string) bool {
 	if e.Pos != "" || !strings.Contains(strings.TrimSpace(e.Msg), "\n") {
 		one.Errors = []packages.Error{e}
 		_, ok := findRouteDiagnostic(&one, dir, out)
-		return ok
+		return ok || olderRoutes(lpkg, e, dir, out)
 	}
 	lines := 0
 	for line := range strings.SplitSeq(e.Msg, "\n") {
@@ -603,13 +605,72 @@ func routeOnly(lpkg *packages.Package, e packages.Error, dir, out string) bool {
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasSuffix(line, "too many errors") {
 			continue
 		}
+		if lines > 0 && (strings.HasPrefix(line, "have ") || strings.HasPrefix(line, "want ")) {
+			continue // the rest of the error above
+		}
 		lines++
 		one.Errors = []packages.Error{{Msg: line}}
-		if _, ok := findRouteDiagnostic(&one, dir, out); !ok {
+		if _, ok := findRouteDiagnostic(&one, dir, out); !ok && !olderRoutes(lpkg, one.Errors[0], dir, out) {
 			return false
 		}
 	}
 	return lines > 0
+}
+
+// olderRoutes reports whether e only says that the routes package was written
+// before the handlers became what they are: its Handler has a method that was
+// renamed, removed or given other parameters, or a call of one of its builders
+// has the arguments of the route as it is now. gen writes both again.
+func olderRoutes(lpkg *packages.Package, e packages.Error, dir, out string) bool {
+	pos, msg := formatPackageError(e, dir)
+	msg, _, _ = strings.Cut(msg, "\n")
+
+	if out != "" && !filepath.IsAbs(out) {
+		if abs, err := filepath.Abs(out); err == nil {
+			out = abs
+		}
+	}
+	modDir, modPath := findModuleInfo(dir)
+	if lpkg.Module != nil && lpkg.Module.Dir != "" && lpkg.Module.Path != "" {
+		modDir, modPath = lpkg.Module.Dir, lpkg.Module.Path
+	}
+	outImportPath := computeOutImportPath(out, modDir, modPath)
+
+	// The compiler names a type by its package's own name, whatever name the
+	// file imports it by.
+	if m := olderHandler.FindStringSubmatch(msg); m != nil {
+		for _, spec := range findFileImports(lpkg, dir, absIn(dir, pos.Filename)) {
+			impPath, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				continue
+			}
+			if imp, ok := lpkg.Imports[impPath]; !ok || imp.Name != m[1] {
+				continue
+			}
+			if impPath == outImportPath {
+				return true
+			}
+		}
+		return false
+	}
+
+	m := olderCall.FindStringSubmatch(msg)
+	// What Register takes beside the handlers isn't generated.
+	return m != nil && m[2] != "Register" && m[2] != "Mount" &&
+		isGeneratedRoutesImport(lpkg, dir, pos.Filename, m[1], out, modDir, modPath, outImportPath)
+}
+
+var (
+	olderHandler = regexp.MustCompile(`: \S+ does not implement (\w+)\.Handler \((?:missing method|wrong type for method) \w+\)$`)
+	olderCall    = regexp.MustCompile(`^(?:(?:not enough|too many) arguments in call to|cannot use .+ in argument to) (\w+)\.(\w+)(?:: .+)?$`)
+)
+
+// absIn is file, or file in dir when it is relative.
+func absIn(dir, file string) string {
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(dir, file)
+	}
+	return filepath.Clean(file)
 }
 
 func findRouteDiagnostic(lpkg *packages.Package, dir, out string) (Diagnostic, bool) {
@@ -691,13 +752,7 @@ func isGoIdent(s string) bool {
 }
 
 func isGeneratedRoutesImport(lpkg *packages.Package, dir, filename, ident, out, modDir, modPath, outImportPath string) bool {
-	absFile := filename
-	if !filepath.IsAbs(absFile) {
-		absFile = filepath.Join(dir, absFile)
-	}
-	absFile = filepath.Clean(absFile)
-
-	fileImports := findFileImports(lpkg, dir, absFile)
+	fileImports := findFileImports(lpkg, dir, absIn(dir, filename))
 	for _, spec := range fileImports {
 		impPath, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {

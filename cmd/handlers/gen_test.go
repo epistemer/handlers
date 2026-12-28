@@ -315,6 +315,47 @@ func (h *H) Home(w http.ResponseWriter, r *http.Request) error {
 		if _, err := os.Stat(filepath.Join(tmpMod, "adminroutes")); !os.IsNotExist(err) {
 			t.Fatalf("a refused gen wrote output")
 		}
+
+		// The routes are there and a handler is renamed: the interface that
+		// Register takes still has the old one, and gen replaces it.
+		if err := os.MkdirAll(filepath.Join(tmpMod, "adminroutes"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tmpMod, "adminroutes", "zz_adminroutes_routes.go"), []byte(`package adminroutes
+
+import "net/http"
+
+type Handler interface {
+	Start(w http.ResponseWriter, r *http.Request) error
+}
+
+func Register(mux *http.ServeMux, h Handler) {}
+`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tmpMod, "h.go"), []byte(`package w
+
+import (
+	"net/http"
+
+	"example.com/w/adminroutes"
+)
+
+type H struct{}
+
+//h:key home
+//h:method GET
+//h:path /
+func (h *H) Home(w http.ResponseWriter, r *http.Request) error { return nil }
+
+func Mount(mux *http.ServeMux, h *H) { adminroutes.Register(mux, h) }
+`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, stderr = runBin(t, bin, tmpMod, "", "gen", "-out", "adminroutes", ".")
+		if code != 0 {
+			t.Fatalf("gen after a rename = (%d, %q, %q), want 0", code, stdout, stderr)
+		}
 	})
 }
 

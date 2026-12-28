@@ -1,0 +1,13 @@
+{
+  "domain": "routes/v1",
+  "producer": "handlers",
+  "source": "stale_params",
+  "package": {
+    "name": "adminroutes",
+    "dir": "adminroutes"
+  },
+  "surface": "html",
+  "prefix": "/x",
+  "routes": [],
+  "permissions": []
+}

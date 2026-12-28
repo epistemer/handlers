@@ -226,7 +226,10 @@ of that package before it exists, is not yet an error for `gen`: write the
 handler and its link in one edit, run `gen` (or `genx`). `handlers vet`,
 which runs after generation, and the compiler are the checks that the links
 resolve, and `vet` says which builder is missing with the two A6 rows below.
-Every other type error still stops `gen`. Of the type errors, the first of these two
+The same holds for a routes package that is there and older than the
+handlers: `gen` doesn't stop at its `Handler` still having a method that was
+renamed, removed or given another signature, nor at a call of a builder with
+the arguments the route has now. Every other type error still stops `gen`. Of the type errors, the first of these two
 kinds is reported; otherwise the first error, as `doesn't type-check`.
 
 ### 5.2 Errors

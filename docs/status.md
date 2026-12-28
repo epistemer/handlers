@@ -3,6 +3,27 @@
 Newest first. Every working session adds an entry: what landed, the decisions
 taken for you, what's next, and what's waiting on you.
 
+## 2026-12-28 - gen runs over an older routes package
+
+- **Landed:** `handlers gen` doesn't refuse a package only because its routes
+  package was written before the handlers were renamed, removed or given other
+  parameters.
+- **Found by:** an app that generated its code from an older branch's files, to
+  prove that one run puts everything right. A renamed handler was enough:
+  `*H does not implement adminroutes.Handler (missing method …)`, and only
+  `gen` writes that interface.
+- **How it got in:** A12 was about a link to a route that is new, so the code
+  forgave a name that is undefined and an import that is missing. A route that
+  goes or changes gives other errors, and nobody listed what else an older
+  package can say.
+- **Why nothing caught it:** the tests of A12 have a new route each, in a package
+  that has no `Register` call. In an app the one who renames a handler sees it,
+  deletes the generated file and goes on, so nobody reported it.
+- **Now:** four cases, two that must pass and two that must still stop `gen`
+  (a guard that isn't one, a wrong call of the package's own function), and a
+  rename through the command itself.
+- **Next:** the tag `cmd/v0.10.1`.
+
 ## 2026-12-27 - The names of request fields, from their review (A19)
 
 - **Found by the review of A19 (#67),** each proved with a failing case, then

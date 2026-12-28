@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `handlers gen` no longer refuses a package whose routes package is older than
+  its handlers. After a handler was renamed or removed, or a path got a
+  parameter, the old `Handler` interface or builder didn't fit the code, and
+  `gen` stopped at that type error, which only running `gen` could remove. Any
+  other type error still stops it, and `vet` reports what is left (A12).
+
 ## [v0.10.0] - 2026-12-27
 
 `openapi/v0.10.0` and `cmd/v0.10.0` go with it. `authguard` and `keyguard` have no

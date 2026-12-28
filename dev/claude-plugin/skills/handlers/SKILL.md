@@ -634,7 +634,11 @@ link. ui's `ui/palette` does all of this for a command palette.
   vet` (run it after generating, as `make check` does) and the compiler are
   the check that the links resolve, and `vet` names a missing builder
   (`adminroutes.EventsDelete doesn't exist yet: generate the route before
-  linking to it`). Any other type error still stops `gen`.
+  linking to it`). Renaming or removing a handler, or giving its path another
+  parameter, is the same one edit: what the older routes package doesn't fit
+  isn't an error for `gen` either (after `cmd/v0.10.0`, which refuses it; there,
+  delete the generated `zz_*_routes.go` and run it again). Any other type error
+  still stops `gen`.
 - **A dangerous route asks for a fresh proof with `//h:within 5m`** (v0.6.0,
   A11; `x-within: 5m` on the API). The guard turns it into `auth.Within`: an
   older proof is `auth.ErrStale` (403) and `Admit` doesn't admit the route,
