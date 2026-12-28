@@ -657,3 +657,40 @@ func TestTypesNotYet(t *testing.T) {
 		}
 	})
 }
+
+// The routes package is there, but older than the handlers: one was renamed or
+// removed, or a path got a parameter. gen writes the package again, so what
+// only says that isn't an error yet. Without NotYet it is one, and so is
+// everything else about the package's calls.
+func TestTypesNotYetOlderRoutes(t *testing.T) {
+	check := func(t *testing.T, name string, opts ...directive.TypesOption) []directive.Diagnostic {
+		t.Helper()
+		caseDir := filepath.Join("testdata", "types", name)
+		pkg, diags := directive.Syntax(readGoFiles(t, caseDir))
+		if len(diags) != 0 {
+			t.Fatalf("syntax diagnostics: %v", diags)
+		}
+		got, err := directive.Types(t.Context(), caseDir, pkg, filepath.Join(caseDir, "adminroutes"), opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	refused := func(t *testing.T, got []directive.Diagnostic) {
+		t.Helper()
+		if len(got) != 1 || !strings.Contains(got[0].Message, "doesn't type-check") {
+			t.Fatalf("got %v, want the type error", got)
+		}
+	}
+	for _, name := range []string{"stale_renamed", "stale_params"} {
+		t.Run(name, func(t *testing.T) {
+			if got := check(t, name, directive.NotYet()); len(got) != 0 {
+				t.Fatalf("NotYet still reports %v", got)
+			}
+			refused(t, check(t, name))
+		})
+	}
+	for _, name := range []string{"stale_real_error", "stale_other_call"} {
+		t.Run(name, func(t *testing.T) { refused(t, check(t, name, directive.NotYet())) })
+	}
+}
